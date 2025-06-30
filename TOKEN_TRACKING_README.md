@@ -19,16 +19,21 @@ The system provides shared data services for the HappyFamily AI platform, with C
 - **Development Strategy**: Docker Compose for local development
 - **Deployment Scripts**: Service orchestration with parameter merging
 - **Cognito Integration**: User-centric tracking with existing User Pool references
+- **Infrastructure Testing Suite**: Comprehensive testing with TaskCat and SSM-based validation
+- **Platform Repository**: Independent `happyfamily-platform` repository for SAM applications
+- **Lambda TDD Framework**: Complete TDD setup with pytest, uv, and independent SAM apps
+- **Redis Namespace Design**: Platform-wide usage keys (not service-specific)
 
 ### 🔄 IN PROGRESS  
 - **Production Deployment**: Ready to deploy `shared-data-prod` stack
-- **Application Integration**: WebUI backend and Bedrock Gateway integration with shared Redis/TimeStream
+- **Token Usage Processor**: SAM application ready for deployment in `happyfamily-platform`
 
 ### 📋 PLANNED
-- **Lambda Processor Updates**: Update to use shared data infrastructure Parameter Store paths
+- **Application Integration**: WebUI backend and Bedrock Gateway integration with shared Redis/TimeStream
 - **Staging Environment**: Add staging infrastructure when cost permits
 - **Additional Services**: Future service additions using established patterns
 - **Dashboard & Analytics**: User-centric analytics and cost tracking dashboards
+- **Lambda Deployment**: Deploy token-usage-processor to production
 
 ## Current Architecture
 
@@ -97,6 +102,39 @@ graph TB
 3. **happyfamily-platform**: Lambda function with existing CloudWatch log processing and TimeStream/Redis integration
 
 **Key Discovery:** The Lambda processor already exists with sophisticated JWT extraction, user ID resolution, and comprehensive token usage processing - more advanced than originally anticipated.
+
+## Multi-Repository Architecture
+
+**Architecture Evolution:** The implementation has evolved into a multi-repository structure for better separation of concerns:
+
+### Repository Structure
+```
+happyfamily-infra/               # Infrastructure as Code
+├── cloudformation/              # CloudFormation templates  
+├── tests/                       # Infrastructure testing suite
+├── scripts/                     # Infrastructure deployment
+└── shared-resources/            # Parameter files
+
+happyfamily-platform/            # Platform services and data processing
+├── sam-apps/                    # Independent SAM applications
+│   └── token-usage-processor/   # Lambda for processing usage logs
+│       ├── pyproject.toml       # Own dependencies & test config
+│       ├── tests/               # Own test suite with TDD workflow
+│       ├── src/                 # Lambda source code
+│       └── Makefile             # TDD commands (make test-watch)
+├── shared-config/               # Shared configuration (VPC IDs, etc.)
+└── deployment/                  # Platform deployment scripts
+
+happyfamily-webui/               # Frontend + Backend monolith
+happyfamily-bedrock-gateway-container/  # AI Gateway service
+```
+
+### Benefits of Multi-Repository Structure
+- **Infrastructure Independence**: Infrastructure changes don't affect platform services
+- **Independent Development**: Each SAM app has own dependencies, tests, and deployment cycle
+- **TDD Ready**: Platform services use proper TDD workflows with `uv run pytest --watch`
+- **Shared Configuration**: Common settings (VPC IDs, Parameter Store paths) shared without duplication
+- **Deployment Flexibility**: Deploy infrastructure and platform services independently
 
 ## Requirements
 
@@ -372,26 +410,27 @@ ORDER BY hour DESC;
 
 ### Redis Key Design
 
-#### Multi-Service Key Namespacing
-To support multiple services sharing the Redis infrastructure, all keys should be
-prefixed with a service identifier:
+#### Platform-Wide Key Namespacing  
+Usage data is shared platform data, not service-specific data. The Lambda writes it, 
+WebUI reads it, and other services may read it in the future - they're all accessing 
+the same logical usage counters.
 
 ```
-{service_name}:{key_pattern}
+platform:{key_pattern}
 ```
 
 #### Usage Counters
 ```
-# User daily token usage
-{service}:usage:{user_id}:tokens:daily:{YYYY-MM-DD} = {count}
+# User daily token usage (platform-wide, not service-specific)
+platform:usage:{user_id}:tokens:daily:{YYYY-MM-DD} = {count}
 TTL: 31 days
 
 # User daily cost usage  
-{service}:usage:{user_id}:cost:daily:{YYYY-MM-DD} = {cost}
+platform:usage:{user_id}:cost:daily:{YYYY-MM-DD} = {cost}
 TTL: 31 days
 
 # User hourly token usage
-{service}:usage:{user_id}:tokens:hourly:{YYYY-MM-DD}:{HH} = {count}
+platform:usage:{user_id}:tokens:hourly:{YYYY-MM-DD}:{HH} = {count}
 TTL: 25 hours
 ```
 
@@ -829,6 +868,43 @@ Outputs:
 2. Analyze Redis cluster sizing
 3. Check for unnecessary data transfer charges
 
+## Infrastructure Testing Suite
+
+### Comprehensive Testing Strategy
+
+The infrastructure now includes a complete testing suite using modern tools:
+
+#### TaskCat Integration
+- **Automated deployment testing** across multiple environments
+- **Parameter validation** and template verification  
+- **Post-deployment testing** with custom validation scripts
+- **HTML reporting** for deployment results
+
+#### SSM-Based Private Resource Testing
+- **Redis connectivity testing** from within VPC using Systems Manager
+- **TimeStream access validation** with real IAM context
+- **Parameter Store verification** for all configuration values
+- **Security group rule validation** for proper access control
+
+#### Test Coverage
+```bash
+# Run all infrastructure tests
+taskcat test run
+
+# Manual validation after deployment
+./tests/comprehensive_validation.sh shared-data-prod prod
+
+# Individual component tests
+./tests/validate_redis_connectivity.sh shared-data-prod
+./tests/validate_parameter_store.sh shared-data-prod prod
+```
+
+### Benefits of Infrastructure Testing
+- **Deployment Confidence**: Verify infrastructure actually works, not just deploys
+- **Real Connectivity**: Test private resources from within VPC
+- **Automated Validation**: Catch configuration issues before applications integrate
+- **Documentation**: Tests serve as living documentation of expected behavior
+
 ## Infrastructure Integration Strategy
 
 ### Minimal Integration Approach
@@ -980,8 +1056,9 @@ happyfamily-infra/
 aws ssm get-parameters-by-path --path "/happyfamily/prod/shared-data/" --recursive
 ```
 
-#### 2. Application Integration (Next Session)
-- **Update Lambda Processor**: Modify Parameter Store paths from `/usage-tracking/` to `/shared-data/`
+#### 2. Platform Services Deployment (Next Session)
+- **Deploy Token Usage Processor**: Deploy SAM application from `happyfamily-platform` repository
+- **Test Lambda Integration**: Verify CloudWatch log processing and data writes
 - **WebUI Backend Integration**: Add Redis connection for rate limiting and caching
 - **Bedrock Gateway Integration**: Connect to shared Redis for cross-service rate limiting
 
@@ -998,8 +1075,11 @@ aws ssm get-parameters-by-path --path "/happyfamily/prod/shared-data/" --recursi
 | **Parameter Store Integration** | ✅ Complete | No action needed |
 | **Security Configuration** | ✅ Complete | No action needed |
 | **Cost Management** | ✅ Complete | Monitor after deployment |
-| **Lambda Processor** | 🔄 Needs Update | Update Parameter Store paths |
-| **Application Services** | 🔄 Needs Integration | Connect to Redis/TimeStream |
+| **Infrastructure Testing** | ✅ Complete | Comprehensive test suite implemented |
+| **Platform Repository** | ✅ Complete | SAM applications ready for deployment |
+| **Token Usage Processor** | 🔄 Ready to Deploy | Deploy from happyfamily-platform repo |
+| **TDD Workflows** | ✅ Complete | `make test-watch` ready for development |
+| **Application Services** | 📋 Planned | Connect to Redis/TimeStream |
 
 ### 🏗️ **ARCHITECTURE BENEFITS ACHIEVED**
 
@@ -1009,5 +1089,45 @@ aws ssm get-parameters-by-path --path "/happyfamily/prod/shared-data/" --recursi
 - **💰 Cost Optimized**: $20/month production budget with comprehensive monitoring
 - **🔒 Security Focused**: Private subnet isolation and proper security group configuration
 - **🔄 Service Agnostic**: Redis and TimeStream available for any future service needs
+- **📝 Fully Tested**: Comprehensive infrastructure testing suite ensures reliability
+- **🚪 Multi-Repository**: Clean separation between infrastructure and platform services
+- **🌱 TDD Ready**: Platform services use proper test-driven development workflows
 
-**Next session focus**: Deploy production infrastructure and integrate applications with shared data services.
+## Current Session Accomplishments
+
+### 🏆 **Major Achievements**
+
+#### Infrastructure Testing Revolution
+- **Complete Testing Suite**: TaskCat + SSM-based validation for real infrastructure testing
+- **Private Resource Testing**: Test Redis and TimeStream connectivity from within VPC
+- **Automated Validation**: Comprehensive scripts validate Parameter Store, security groups, connectivity
+- **CI/CD Ready**: Infrastructure tests can run in automated pipelines
+
+#### Platform Services Architecture
+- **New Repository**: Created `happyfamily-platform` for SAM applications and data processing
+- **Independent SAM Apps**: Each Lambda function has own dependencies, tests, and deployment cycle
+- **TDD Framework**: Complete test-driven development setup with pytest, uv, and watch mode
+- **Shared Configuration**: VPC IDs and Parameter Store paths shared without duplication
+
+#### Lambda Implementation Ready
+- **Token Usage Processor**: Complete SAM application ready for deployment
+- **Sophisticated Processing**: Parses CloudWatch logs, enriches with Cognito data, writes to TimeStream/Redis
+- **Platform-Wide Keys**: Redis uses `platform:usage:*` namespace for shared access patterns
+- **Production Ready**: Full error handling, monitoring, and CloudWatch integration
+
+### 📝 **Architecture Evolution Summary**
+
+**From**: Single repository with mixed concerns
+**To**: Multi-repository architecture with clear separation:
+- `happyfamily-infra`: Infrastructure as Code + comprehensive testing
+- `happyfamily-platform`: SAM applications with TDD workflows
+- `happyfamily-webui`: Application frontend/backend
+- `happyfamily-bedrock-gateway-container`: AI Gateway service
+
+**Key Decisions Made:**
+1. **Platform-wide Redis keys** instead of service-specific (better for shared usage data)
+2. **Independent SAM applications** with own test suites and dependencies
+3. **Comprehensive infrastructure testing** using SSM for private resource validation
+4. **TDD workflows** with `make test-watch` for red-green-refactor cycles
+
+**Next session focus**: Deploy platform services and integrate applications with shared data infrastructure.
