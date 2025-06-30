@@ -1,0 +1,44 @@
+[
+  {
+    "Path": "/aws-service-role/ecs.amazonaws.com/",
+    "RoleName": "AWSServiceRoleForECS",
+    "RoleId": "AROATBRPQRLPJ7JAMVIUB",
+    "Arn": "arn:aws:iam::209479305950:role/aws-service-role/ecs.amazonaws.com/AWSServiceRoleForECS",
+    "CreateDate": "2025-01-16T22:55:10+00:00",
+    "AssumeRolePolicyDocument": {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": {
+            "Service": "ecs.amazonaws.com"
+          },
+          "Action": "sts:AssumeRole"
+        }
+      ]
+    },
+    "Description": "Policy to enable Amazon ECS to manage your EC2 instances and related resources.",
+    "MaxSessionDuration": 3600
+  },
+  {
+    "Path": "/",
+    "RoleName": "ecsTaskExecutionRole",
+    "RoleId": "AROATBRPQRLPHWAXFY5QA",
+    "Arn": "arn:aws:iam::209479305950:role/ecsTaskExecutionRole",
+    "CreateDate": "2025-01-16T23:03:43+00:00",
+    "AssumeRolePolicyDocument": {
+      "Version": "2008-10-17",
+      "Statement": [
+        {
+          "Sid": "",
+          "Effect": "Allow",
+          "Principal": {
+            "Service": "ecs-tasks.amazonaws.com"
+          },
+          "Action": "sts:AssumeRole"
+        }
+      ]
+    },
+    "MaxSessionDuration": 3600
+  }
+]

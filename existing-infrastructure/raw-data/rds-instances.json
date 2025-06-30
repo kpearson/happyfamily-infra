@@ -1,0 +1,121 @@
+{
+    "DBInstances": [
+        {
+            "DBInstanceIdentifier": "webui-db",
+            "DBInstanceClass": "db.t4g.micro",
+            "Engine": "postgres",
+            "DBInstanceStatus": "available",
+            "MasterUsername": "webui_admin",
+            "DBName": "webui_db",
+            "Endpoint": {
+                "Address": "webui-db.cde2c2ywwdk2.us-west-2.rds.amazonaws.com",
+                "Port": 5432,
+                "HostedZoneId": "Z1PVIF0B656C1W"
+            },
+            "AllocatedStorage": 20,
+            "InstanceCreateTime": "2025-02-17T08:07:56.191000+00:00",
+            "PreferredBackupWindow": "12:40-13:10",
+            "BackupRetentionPeriod": 1,
+            "DBSecurityGroups": [],
+            "VpcSecurityGroups": [
+                {
+                    "VpcSecurityGroupId": "sg-0fb9a36de67e382e4",
+                    "Status": "active"
+                }
+            ],
+            "DBParameterGroups": [
+                {
+                    "DBParameterGroupName": "default.postgres16",
+                    "ParameterApplyStatus": "in-sync"
+                }
+            ],
+            "AvailabilityZone": "us-west-2a",
+            "DBSubnetGroup": {
+                "DBSubnetGroupName": "open-webui-applicaiton-subnet-group",
+                "DBSubnetGroupDescription": "Subnets containing the application containers for Open WebUI. Not pubilc",
+                "VpcId": "vpc-00117ef53e7493b75",
+                "SubnetGroupStatus": "Complete",
+                "Subnets": [
+                    {
+                        "SubnetIdentifier": "subnet-051482f51f9bb8fd8",
+                        "SubnetAvailabilityZone": {
+                            "Name": "us-west-2a"
+                        },
+                        "SubnetOutpost": {},
+                        "SubnetStatus": "Active"
+                    },
+                    {
+                        "SubnetIdentifier": "subnet-0ccc6af110bc4af1a",
+                        "SubnetAvailabilityZone": {
+                            "Name": "us-west-2b"
+                        },
+                        "SubnetOutpost": {},
+                        "SubnetStatus": "Active"
+                    }
+                ]
+            },
+            "PreferredMaintenanceWindow": "fri:10:41-fri:11:11",
+            "PendingModifiedValues": {},
+            "LatestRestorableTime": "2025-06-28T20:19:35+00:00",
+            "MultiAZ": false,
+            "EngineVersion": "16.8",
+            "AutoMinorVersionUpgrade": true,
+            "ReadReplicaDBInstanceIdentifiers": [],
+            "LicenseModel": "postgresql-license",
+            "OptionGroupMemberships": [
+                {
+                    "OptionGroupName": "default:postgres-16",
+                    "Status": "in-sync"
+                }
+            ],
+            "PubliclyAccessible": false,
+            "StorageType": "gp2",
+            "DbInstancePort": 0,
+            "StorageEncrypted": true,
+            "KmsKeyId": "arn:aws:kms:us-west-2:209479305950:key/aca4d79c-320b-46b1-9399-810e59e49f02",
+            "DbiResourceId": "db-LC2FLY6NZTWIP5W3HGHYDKVF3A",
+            "CACertificateIdentifier": "rds-ca-rsa2048-g1",
+            "DomainMemberships": [],
+            "CopyTagsToSnapshot": true,
+            "MonitoringInterval": 0,
+            "DBInstanceArn": "arn:aws:rds:us-west-2:209479305950:db:webui-db",
+            "IAMDatabaseAuthenticationEnabled": false,
+            "DatabaseInsightsMode": "standard",
+            "PerformanceInsightsEnabled": true,
+            "PerformanceInsightsKMSKeyId": "arn:aws:kms:us-west-2:209479305950:key/aca4d79c-320b-46b1-9399-810e59e49f02",
+            "PerformanceInsightsRetentionPeriod": 7,
+            "EnabledCloudwatchLogsExports": [
+                "postgresql"
+            ],
+            "DeletionProtection": false,
+            "AssociatedRoles": [],
+            "MaxAllocatedStorage": 1000,
+            "TagList": [
+                {
+                    "Key": "name",
+                    "Value": "webui-db"
+                },
+                {
+                    "Key": "Project",
+                    "Value": "happyfamily"
+                },
+                {
+                    "Key": "Name",
+                    "Value": "happyfamily-webui-rds"
+                }
+            ],
+            "CustomerOwnedIpEnabled": false,
+            "ActivityStreamStatus": "stopped",
+            "BackupTarget": "region",
+            "NetworkType": "IPV4",
+            "StorageThroughput": 0,
+            "CertificateDetails": {
+                "CAIdentifier": "rds-ca-rsa2048-g1",
+                "ValidTill": "2026-02-17T08:06:36+00:00"
+            },
+            "DedicatedLogVolume": false,
+            "IsStorageConfigUpgradeAvailable": false,
+            "EngineLifecycleSupport": "open-source-rds-extended-support-disabled"
+        }
+    ]
+}

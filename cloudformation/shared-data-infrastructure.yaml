@@ -1,0 +1,765 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Shared Data Infrastructure - TimeStream and Redis for analytics, caching, and rate limiting across all services'
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [staging, prod]
+    Default: prod
+    Description: Deployment environment
+  
+  # ====== EXISTING INFRASTRUCTURE REFERENCES ======
+  ExistingVPCId:
+    Type: AWS::EC2::VPC::Id
+    Description: Existing VPC ID where infrastructure will be deployed
+  
+  ExistingPrivateSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Existing private subnet IDs for ElastiCache deployment (data subnets)
+  
+  ExistingAppSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Existing app subnet IDs where ECS services run
+    
+  ExistingPublicSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Existing public subnet IDs for VPC endpoints
+  
+  ExistingOpenWebUISecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group of the OpenWebUI ECS service
+  
+  ExistingBedrockGatewaySecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group of the Bedrock Gateway ECS service
+    
+  ExistingECSClusterName:
+    Type: String
+    Description: Name of existing ECS cluster for service integration
+  
+  # ====== COGNITO INTEGRATION ======
+  CognitoUserPoolId:
+    Type: String
+    Description: Cognito User Pool ID for user identification and enrichment
+    Default: us-west-2_qNU9agxk0  # Production User Pool, staging will have separate pool when implemented
+  
+  CognitoUserPoolArn:
+    Type: String
+    Description: Cognito User Pool ARN for IAM policies
+    Default: arn:aws:cognito-idp:us-west-2:209479305950:userpool/us-west-2_qNU9agxk0  # Production User Pool ARN
+  
+  # ====== NEW INFRASTRUCTURE CONFIGURATION ======
+  RedisNodeType:
+    Type: String
+    Default: cache.t3.micro  # Free tier eligible, smallest instance
+    AllowedValues: 
+      - cache.t3.micro       # Free tier: 750 hours/month for 12 months
+      - cache.t3.small       # Upgrade option
+      - cache.r6g.large      # Performance option
+    Description: ElastiCache node type (t3.micro is free tier eligible)
+  
+  TimestreamRetentionDays:
+    Type: Number
+    Default: 90  # Keep current setting as requested
+    MinValue: 1
+    MaxValue: 3653
+    Description: TimeStream data retention in days (90 days balances cost vs. data needs)
+
+Conditions:
+  IsProduction: !Equals [!Ref Environment, prod]
+  IsStaging: !Equals [!Ref Environment, staging]
+  EnableMultiAZ: !Condition IsProduction
+
+Resources:
+  # ====== TIMESTREAM INFRASTRUCTURE ======
+  
+  SharedDataDatabase:
+    Type: AWS::Timestream::Database
+    Properties:
+      DatabaseName: !Sub 'shared-data-${Environment}'
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-data
+        - Key: CostCenter
+          Value: infrastructure
+        - Key: ManagedBy
+          Value: cloudformation
+        - Key: Name
+          Value: !Sub 'timestream-database-${Environment}'
+        - Key: Service
+          Value: timestream
+
+  AnalyticsTable:
+    Type: AWS::Timestream::Table
+    Properties:
+      DatabaseName: !Ref SharedDataDatabase
+      TableName: analytics
+      RetentionProperties:
+        MemoryStoreRetentionPeriodInHours: 24  # 1 day in memory
+        MagneticStoreRetentionPeriodInDays: !Ref TimestreamRetentionDays
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-data
+        - Key: ManagedBy
+          Value: cloudformation
+        - Key: Name
+          Value: !Sub 'timestream-table-${Environment}'
+        - Key: Service
+          Value: timestream
+        - Key: CostCenter
+          Value: infrastructure
+
+  # ====== VPC ENDPOINT FOR TIMESTREAM ======
+  
+  TimestreamVPCEndpointSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub 'Security group for TimeStream VPC endpoint - ${Environment}'
+      VpcId: !Ref ExistingVPCId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref ExistingOpenWebUISecurityGroupId
+          Description: Allow HTTPS from OpenWebUI containers
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref ExistingBedrockGatewaySecurityGroupId
+          Description: Allow HTTPS from Bedrock Gateway containers
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          SourceSecurityGroupId: !Ref LambdaExecutionSecurityGroup
+          Description: Allow HTTPS from Lambda processors
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-data
+        - Key: Name
+          Value: !Sub 'timestream-vpc-endpoint-sg-${Environment}'
+        - Key: Service
+          Value: timestream
+        - Key: CostCenter
+          Value: infrastructure
+
+  TimestreamVPCEndpoint:
+    Type: AWS::EC2::VPCEndpoint
+    Properties:
+      VpcId: !Ref ExistingVPCId
+      ServiceName: !Sub 'com.amazonaws.${AWS::Region}.timestream.query'
+      VpcEndpointType: Interface
+      SubnetIds: !Ref ExistingPrivateSubnetIds
+      SecurityGroupIds:
+        - !Ref TimestreamVPCEndpointSecurityGroup
+      PolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: '*'
+            Action:
+              - timestream:Select
+              - timestream:WriteRecords
+              - timestream:DescribeEndpoints
+              - timestream:DescribeTable
+              - timestream:DescribeDatabase
+              - timestream:ListTables
+            Resource: '*'
+      PrivateDnsEnabled: true
+
+  # ====== REDIS INFRASTRUCTURE ======
+  
+  # ElastiCache Subnet Group using existing private subnets
+  ElastiCacheSubnetGroup:
+    Type: AWS::ElastiCache::SubnetGroup
+    Properties:
+      Description: !Sub 'Subnet group for usage tracking Redis - ${Environment}'
+      SubnetIds: !Ref ExistingPrivateSubnetIds
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-data
+        - Key: Name
+          Value: !Sub 'redis-subnet-group-${Environment}'
+        - Key: Service
+          Value: redis
+        - Key: CostCenter
+          Value: infrastructure
+
+  # Security Group for Redis
+  RedisSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub 'Security group for usage tracking Redis - ${Environment}'
+      VpcId: !Ref ExistingVPCId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          SourceSecurityGroupId: !Ref ExistingOpenWebUISecurityGroupId
+          Description: Allow OpenWebUI access to Redis
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          SourceSecurityGroupId: !Ref ExistingBedrockGatewaySecurityGroupId
+          Description: Allow Bedrock Gateway access to Redis
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          SourceSecurityGroupId: !Ref LambdaExecutionSecurityGroup
+          Description: Allow Lambda processor access to Redis
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-data
+        - Key: Name
+          Value: !Sub 'redis-sg-${Environment}'
+        - Key: Service
+          Value: redis
+        - Key: CostCenter
+          Value: infrastructure
+
+  # ElastiCache Redis Cluster
+  RedisCluster:
+    Type: AWS::ElastiCache::ReplicationGroup
+    Properties:
+      ReplicationGroupDescription: !Sub 'Shared data Redis cluster - ${Environment}'
+      ReplicationGroupId: !Sub 'shared-data-${Environment}'
+      Port: 6379
+      CacheNodeType: !Ref RedisNodeType
+      Engine: redis
+      EngineVersion: 7.0
+      NumCacheClusters: 1  # Single node for cost optimization
+      MultiAZEnabled: false  # Disabled for cost savings
+      AutomaticFailoverEnabled: false  # Disabled for cost savings
+      CacheSubnetGroupName: !Ref ElastiCacheSubnetGroup
+      SecurityGroupIds:
+        - !Ref RedisSecurityGroup
+      AtRestEncryptionEnabled: false  # Not required per specifications
+      TransitEncryptionEnabled: false # Simplifies access, private network
+      SnapshotRetentionLimit: 1  # Minimal snapshots for cost savings
+      SnapshotWindow: "03:00-05:00"
+      MaintenanceWindow: "sun:05:00-sun:06:00"
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-data
+        - Key: ManagedBy
+          Value: cloudformation
+        - Key: Name
+          Value: !Sub 'redis-cluster-${Environment}'
+        - Key: Service
+          Value: redis
+        - Key: CostCenter
+          Value: infrastructure
+
+  # ====== IAM ROLES AND POLICIES ======
+  
+  # Security group for Lambda functions
+  LambdaExecutionSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: !Sub 'Security group for usage tracking Lambda functions - ${Environment}'
+      VpcId: !Ref ExistingVPCId
+      SecurityGroupEgress:
+        - IpProtocol: tcp
+          FromPort: 6379
+          ToPort: 6379
+          DestinationSecurityGroupId: !Ref RedisSecurityGroup
+          Description: Allow access to Redis
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          DestinationSecurityGroupId: !Ref TimestreamVPCEndpointSecurityGroup
+          Description: Allow access to TimeStream VPC endpoint
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: Allow HTTPS for AWS APIs
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-data
+        - Key: Name
+          Value: !Sub 'lambda-sg-${Environment}'
+        - Key: Service
+          Value: lambda
+        - Key: CostCenter
+          Value: infrastructure
+
+  # Lambda Execution Role
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'usage-processor-lambda-role-${Environment}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
+      Policies:
+        - PolicyName: TimestreamWriteAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - timestream:WriteRecords
+                  - timestream:DescribeEndpoints
+                Resource: 
+                  - !GetAtt TokenUsageTable.Arn
+                  - !GetAtt UsageTrackingDatabase.Arn
+        - PolicyName: CognitoUserEnrichment
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cognito-idp:AdminGetUser
+                  - cognito-idp:ListUsers
+                Resource: !Ref CognitoUserPoolArn
+        - PolicyName: CloudWatchLogsAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: '*'
+
+  # Enhanced role for existing ECS services (to be applied manually)
+  ECSTaskTimestreamRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub 'ecs-shared-data-role-${Environment}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: 
+                - ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: TimestreamQueryAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - timestream:Select
+                  - timestream:DescribeTable
+                  - timestream:DescribeDatabase
+                  - timestream:ListTables
+                  - timestream:DescribeEndpoints
+                Resource: 
+                  - !GetAtt TokenUsageTable.Arn
+                  - !GetAtt UsageTrackingDatabase.Arn
+
+  # ====== MONITORING AND ALERTING ======
+  
+  # TimeStream Write Throttling Alarm
+  TimestreamThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'timestream-throttling-${Environment}'
+      AlarmDescription: TimeStream write requests are being throttled
+      MetricName: UserErrors
+      Namespace: AWS/Timestream
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 10
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: DatabaseName
+          Value: !Ref UsageTrackingDatabase
+        - Name: TableName
+          Value: !Ref TokenUsageTable
+
+  # Redis CPU Utilization Alarm (enabled for both environments due to single-node setup)
+  RedisCPUAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'redis-cpu-high-${Environment}'
+      AlarmDescription: Redis CPU utilization is high
+      MetricName: CPUUtilization
+      Namespace: AWS/ElastiCache
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 75
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: CacheClusterId
+          Value: !Ref RedisCluster
+
+  # Redis Memory Utilization Alarm
+  RedisMemoryAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'redis-memory-high-${Environment}'
+      AlarmDescription: Redis memory utilization is high
+      MetricName: DatabaseMemoryUsagePercentage
+      Namespace: AWS/ElastiCache
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: CacheClusterId
+          Value: !Ref RedisCluster
+
+  # ====== PARAMETER STORE FOR SERVICE DISCOVERY ======
+  
+  # Redis connection parameters
+  RedisEndpointParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared-data/redis/endpoint'
+      Type: String
+      Value: !GetAtt RedisCluster.RedisEndpoint.Address
+      Description: Redis cluster endpoint for usage tracking
+      Tags:
+        Environment: !Ref Environment
+        Component: usage-tracking
+        Service: redis
+
+  RedisPortParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared-data/redis/port'
+      Type: String
+      Value: !GetAtt RedisCluster.RedisEndpoint.Port
+      Description: Redis cluster port for usage tracking
+      Tags:
+        Environment: !Ref Environment
+        Component: usage-tracking
+        Service: redis
+
+  # TimeStream connection parameters
+  TimestreamDatabaseParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared-data/timestream/database'
+      Type: String
+      Value: !Ref UsageTrackingDatabase
+      Description: TimeStream database name for usage tracking
+      Tags:
+        Environment: !Ref Environment
+        Component: usage-tracking
+        Service: timestream
+
+  TimestreamTableParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared-data/timestream/table'
+      Type: String
+      Value: !Ref TokenUsageTable
+      Description: TimeStream table name for usage tracking
+      Tags:
+        Environment: !Ref Environment
+        Component: usage-tracking
+        Service: timestream
+
+  TimestreamRegionParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared-data/timestream/region'
+      Type: String
+      Value: !Ref AWS::Region
+      Description: TimeStream region for usage tracking
+      Tags:
+        Environment: !Ref Environment
+        Component: usage-tracking
+        Service: timestream
+
+  # Cognito integration parameters
+  CognitoUserPoolIdParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared-data/cognito/user-pool-id'
+      Type: String
+      Value: !Ref CognitoUserPoolId
+      Description: Cognito User Pool ID for user data enrichment
+      Tags:
+        Environment: !Ref Environment
+        Component: usage-tracking
+        Service: cognito
+
+  CognitoUserPoolArnParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared-data/cognito/user-pool-arn'
+      Type: String
+      Value: !Ref CognitoUserPoolArn
+      Description: Cognito User Pool ARN for IAM policies
+      Tags:
+        Environment: !Ref Environment
+        Component: usage-tracking
+        Service: cognito
+
+  # ====== COST BUDGETS ======
+  
+  UsageTrackingBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub 'usage-tracking-budget-${Environment}'
+        BudgetLimit:
+          Amount: 20  # $20 for production, staging will use same budget when implemented
+          Unit: USD
+        TimeUnit: MONTHLY
+        BudgetType: COST
+        CostFilters:
+          TagKey:
+            - Component
+          TagValue:
+            - usage-tracking
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Sub '${Environment}-alerts@happyfamily.com'
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: !Sub '${Environment}-alerts@happyfamily.com'
+
+  # ====== CLOUDWATCH DASHBOARD ======
+  
+  # ====== SERVICE QUOTAS & USAGE MONITORING ======
+  
+  # TimeStream write throttling prevention
+  TimestreamWriteThrottleAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'timestream-write-throttle-${Environment}'
+      AlarmDescription: Monitor TimeStream write requests approaching quota limits
+      MetricName: UserErrors
+      Namespace: HappyFamily/TimeStream
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 50  # Alert before hitting quota
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  # Redis connection limit monitoring
+  RedisConnectionsAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'redis-connections-high-${Environment}'
+      AlarmDescription: Monitor Redis connections approaching limits
+      MetricName: CurrConnections
+      Namespace: HappyFamily/Redis
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 50  # Well below t3.micro limit of 65K
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+
+  # Parameter Store for usage quotas
+  TimestreamWriteQuotaParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared-data/quotas/timestream-writes-per-hour'
+      Type: String
+      Value: '1000'  # Conservative limit
+      Description: Maximum TimeStream writes per hour quota
+      Tags:
+        Environment: !Ref Environment
+        Component: usage-tracking
+        Service: timestream
+
+  RedisConnectionsQuotaParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared-data/quotas/redis-max-connections'
+      Type: String
+      Value: '50'  # Conservative limit for t3.micro
+      Description: Maximum Redis connections quota
+      Tags:
+        Environment: !Ref Environment
+        Component: usage-tracking
+        Service: redis
+
+  UsageTrackingDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: !Sub 'usage-tracking-${Environment}'
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["HappyFamily/TimeStream", "WriteRequests", "Environment", "${Environment}"],
+                  [".", "WriteErrors", ".", "."],
+                  [".", "WriteLatency", ".", "."]
+                ],
+                "period": 300,
+                "stat": "Sum",
+                "region": "${AWS::Region}",
+                "title": "TimeStream Usage Metrics",
+                "yAxis": {
+                  "left": {
+                    "min": 0
+                  }
+                }
+              }
+            },
+            {
+              "type": "metric", 
+              "properties": {
+                "metrics": [
+                  ["HappyFamily/Redis", "ConnectionCount", "Environment", "${Environment}"],
+                  [".", "CacheHits", ".", "."],
+                  [".", "CacheMisses", ".", "."],
+                  [".", "CommandsProcessed", ".", "."]
+                ],
+                "period": 300,
+                "stat": "Average",
+                "region": "${AWS::Region}",
+                "title": "Redis Usage Metrics",
+                "yAxis": {
+                  "left": {
+                    "min": 0
+                  }
+                }
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/ElastiCache", "CPUUtilization", "CacheClusterId", "${RedisCluster}"],
+                  [".", "DatabaseMemoryUsagePercentage", ".", "."]
+                ],
+                "period": 300,
+                "stat": "Average",
+                "region": "${AWS::Region}",
+                "title": "Redis System Metrics"
+              }
+            }
+          ]
+        }
+
+# ====== OUTPUTS ======
+
+Outputs:
+  # TimeStream Outputs
+  TimestreamDatabaseName:
+    Description: Name of the TimeStream database
+    Value: !Ref UsageTrackingDatabase
+    Export:
+      Name: !Sub '${AWS::StackName}-timestream-database'
+
+  TimestreamTableName:
+    Description: Name of the TimeStream table
+    Value: !Ref TokenUsageTable
+    Export:
+      Name: !Sub '${AWS::StackName}-timestream-table'
+
+  TimestreamDatabaseArn:
+    Description: ARN of the TimeStream database
+    Value: !GetAtt UsageTrackingDatabase.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-timestream-database-arn'
+
+  TimestreamTableArn:
+    Description: ARN of the TimeStream table
+    Value: !GetAtt TokenUsageTable.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-timestream-table-arn'
+
+  # Redis Outputs
+  RedisEndpoint:
+    Description: Redis cluster endpoint
+    Value: !GetAtt RedisCluster.RedisEndpoint.Address
+    Export:
+      Name: !Sub '${AWS::StackName}-redis-endpoint'
+
+  RedisPort:
+    Description: Redis cluster port
+    Value: !GetAtt RedisCluster.RedisEndpoint.Port
+    Export:
+      Name: !Sub '${AWS::StackName}-redis-port'
+
+  # IAM Role Outputs
+  LambdaExecutionRoleArn:
+    Description: ARN of Lambda execution role for usage processing
+    Value: !GetAtt LambdaExecutionRole.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-lambda-role'
+
+  ECSTaskTimestreamRoleArn:
+    Description: ARN of ECS task role for TimeStream access
+    Value: !GetAtt ECSTaskTimestreamRole.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-ecs-timestream-role'
+
+  # Security Group Outputs
+  RedisSecurityGroupId:
+    Description: Security group ID for Redis access
+    Value: !Ref RedisSecurityGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-redis-sg'
+
+  LambdaSecurityGroupId:
+    Description: Security group ID for Lambda functions
+    Value: !Ref LambdaExecutionSecurityGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-lambda-sg'
+
+  # Integration Values for ECS Services
+  EnvironmentVariables:
+    Description: Environment variables to add to existing ECS task definitions
+    Value: !Sub |
+      REDIS_ENDPOINT=${RedisCluster.RedisEndpoint.Address}
+      REDIS_PORT=${RedisCluster.RedisEndpoint.Port}
+      TIMESTREAM_DATABASE=${UsageTrackingDatabase}
+      TIMESTREAM_TABLE=${TokenUsageTable}
+      TIMESTREAM_REGION=${AWS::Region}
+    Export:
+      Name: !Sub '${AWS::StackName}-environment-variables'
+
+  # Parameter Store Paths for Service Discovery
+  ParameterStorePaths:
+    Description: Parameter Store paths for service discovery
+    Value: !Sub |
+      Redis Endpoint: /happyfamily/${Environment}/shared-data/redis/endpoint
+      Redis Port: /happyfamily/${Environment}/shared-data/redis/port
+      TimeStream Database: /happyfamily/${Environment}/shared-data/timestream/database
+      TimeStream Table: /happyfamily/${Environment}/shared-data/timestream/table
+      TimeStream Region: /happyfamily/${Environment}/shared-data/timestream/region
+      Write Quota: /happyfamily/${Environment}/shared-data/quotas/timestream-writes-per-hour
+      Connection Quota: /happyfamily/${Environment}/shared-data/quotas/redis-max-connections
+    Export:
+      Name: !Sub '${AWS::StackName}-parameter-paths'

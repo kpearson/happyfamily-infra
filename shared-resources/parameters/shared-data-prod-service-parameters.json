@@ -1,0 +1,10 @@
+[
+  {
+    "ParameterKey": "RedisNodeType",
+    "ParameterValue": "cache.t3.micro"
+  },
+  {
+    "ParameterKey": "TimestreamRetentionDays",
+    "ParameterValue": "90"
+  }
+]

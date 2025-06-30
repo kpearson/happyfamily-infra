@@ -1,0 +1,46 @@
+{
+    "FileSystems": [
+        {
+            "OwnerId": "209479305950",
+            "CreationToken": "console-6518801a-16a9-44b3-b34d-f79114e5a42d",
+            "FileSystemId": "fs-064c9fb69baf4d44c",
+            "FileSystemArn": "arn:aws:elasticfilesystem:us-west-2:209479305950:file-system/fs-064c9fb69baf4d44c",
+            "CreationTime": "2025-01-16T15:21:29-08:00",
+            "LifeCycleState": "available",
+            "Name": "happyfamily-webui-efs",
+            "NumberOfMountTargets": 2,
+            "SizeInBytes": {
+                "Value": 1308608512,
+                "Timestamp": "2025-06-28T13:21:06-07:00",
+                "ValueInIA": 2486272,
+                "ValueInStandard": 190556160,
+                "ValueInArchive": 1115566080
+            },
+            "PerformanceMode": "generalPurpose",
+            "Encrypted": true,
+            "KmsKeyId": "arn:aws:kms:us-west-2:209479305950:key/5f8e5ca8-b886-4dfc-8477-f7c281d00b70",
+            "ThroughputMode": "elastic",
+            "Tags": [
+                {
+                    "Key": "Name",
+                    "Value": "happyfamily-webui-efs"
+                },
+                {
+                    "Key": "Project",
+                    "Value": "happyfamily"
+                },
+                {
+                    "Key": "aws:elasticfilesystem:default-backup",
+                    "Value": "enabled"
+                },
+                {
+                    "Key": "name",
+                    "Value": "coparentai-open-webui-efs"
+                }
+            ],
+            "FileSystemProtection": {
+                "ReplicationOverwriteProtection": "ENABLED"
+            }
+        }
+    ]
+}

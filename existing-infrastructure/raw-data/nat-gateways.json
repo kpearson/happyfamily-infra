@@ -1,0 +1,33 @@
+{
+    "NatGateways": [
+        {
+            "CreateTime": "2025-01-15T22:01:23+00:00",
+            "NatGatewayAddresses": [
+                {
+                    "AllocationId": "eipalloc-0198d5ec14527daa5",
+                    "NetworkInterfaceId": "eni-00f4fb66e034837dd",
+                    "PrivateIp": "10.0.0.72",
+                    "PublicIp": "44.237.186.94",
+                    "AssociationId": "eipassoc-0a36269d237808076",
+                    "IsPrimary": true,
+                    "Status": "succeeded"
+                }
+            ],
+            "NatGatewayId": "nat-015e7ef35e2324961",
+            "State": "available",
+            "SubnetId": "subnet-0b1e60ee50098ff42",
+            "VpcId": "vpc-00117ef53e7493b75",
+            "Tags": [
+                {
+                    "Key": "Project",
+                    "Value": "happyfamily"
+                },
+                {
+                    "Key": "Name",
+                    "Value": "webui-public-subnet1-nat"
+                }
+            ],
+            "ConnectivityType": "public"
+        }
+    ]
+}

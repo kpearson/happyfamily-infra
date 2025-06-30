@@ -1,0 +1,192 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Shared Infrastructure - VPC, Security Groups, and Common Resources (Future Implementation)'
+
+# NOTE: This template is prepared for future use when migrating existing infrastructure
+# Currently, all services reference existing infrastructure via parameters
+# This template can be used when ready to manage VPC and shared resources via CloudFormation
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [staging, prod]
+    Default: prod
+    Description: Deployment environment
+  
+  # Future: These will become Outputs instead of Parameters
+  # Currently kept as Parameters for compatibility
+  ExistingVPCId:
+    Type: String
+    Description: Existing VPC ID (will be created by this template in future)
+    Default: vpc-00117ef53e7493b75
+  
+  ExistingVPCCidr:
+    Type: String
+    Description: CIDR block for the VPC
+    Default: 10.0.0.0/24
+
+Conditions:
+  IsProduction: !Equals [!Ref Environment, prod]
+  IsStaging: !Equals [!Ref Environment, staging]
+
+Resources:
+  # ====== FUTURE: VPC CREATION ======
+  # Uncomment when ready to migrate existing VPC to CloudFormation management
+  
+  # HappyFamilyVPC:
+  #   Type: AWS::EC2::VPC
+  #   Properties:
+  #     CidrBlock: !Ref ExistingVPCCidr
+  #     EnableDnsHostnames: true
+  #     EnableDnsSupport: true
+  #     Tags:
+  #       - Key: Name
+  #         Value: !Sub 'happyfamily-vpc-${Environment}'
+  #       - Key: Environment
+  #         Value: !Ref Environment
+  #       - Key: Component
+  #         Value: shared-infrastructure
+
+  # ====== CURRENT: PARAMETER STORE FOR SHARED VALUES ======
+  
+  # Store shared infrastructure references for service discovery
+  SharedVPCIdParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared/vpc-id'
+      Type: String
+      Value: !Ref ExistingVPCId
+      Description: VPC ID for all services
+      Tags:
+        Environment: !Ref Environment
+        Component: shared-infrastructure
+        Service: vpc
+
+  SharedEnvironmentParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared/environment'
+      Type: String
+      Value: !Ref Environment
+      Description: Environment name for all services
+      Tags:
+        Environment: !Ref Environment
+        Component: shared-infrastructure
+
+  SharedRegionParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared/region'
+      Type: String
+      Value: !Ref AWS::Region
+      Description: AWS Region for all services
+      Tags:
+        Environment: !Ref Environment
+        Component: shared-infrastructure
+
+  # ====== SHARED MONITORING ======
+  
+  # Consolidated cost budget for all services
+  SharedCostBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub 'happyfamily-all-services-${Environment}'
+        BudgetLimit:
+          Amount: !If [IsProduction, 200, 50]
+          Unit: USD
+        TimeUnit: MONTHLY
+        BudgetType: COST
+        CostFilters:
+          TagKey:
+            - Project
+          TagValue:
+            - happyfamily
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: admin@happyfamily.com
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: admin@happyfamily.com
+
+  # SNS Topic for cross-service alerts
+  SharedAlertsSnsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub 'happyfamily-alerts-${Environment}'
+      DisplayName: !Sub 'HappyFamily Infrastructure Alerts (${Environment})'
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-infrastructure
+        - Key: Service
+          Value: monitoring
+
+  SharedAlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      Protocol: email
+      TopicArn: !Ref SharedAlertsSnsTopic
+      Endpoint: admin@happyfamily.com
+
+  # Parameter for other services to find the SNS topic
+  SharedAlertsSnsTopicParameter:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub '/happyfamily/${Environment}/shared/alerts/sns-topic-arn'
+      Type: String
+      Value: !Ref SharedAlertsSnsTopic
+      Description: SNS Topic ARN for cross-service alerts
+      Tags:
+        Environment: !Ref Environment
+        Component: shared-infrastructure
+        Service: monitoring
+
+Outputs:
+  # VPC Information
+  VPCId:
+    Description: VPC ID for all services
+    Value: !Ref ExistingVPCId
+    Export:
+      Name: !Sub '${AWS::StackName}-vpc-id'
+
+  # Monitoring Resources
+  SharedAlertsSnsTopic:
+    Description: SNS Topic for cross-service alerts
+    Value: !Ref SharedAlertsSnsTopic
+    Export:
+      Name: !Sub '${AWS::StackName}-alerts-topic'
+
+  # Budget Information
+  SharedBudgetName:
+    Description: Name of the shared cost budget
+    Value: !Sub 'happyfamily-all-services-${Environment}'
+    Export:
+      Name: !Sub '${AWS::StackName}-budget-name'
+
+  # Parameter Store Paths
+  ParameterStorePaths:
+    Description: Parameter Store paths for shared infrastructure discovery
+    Value: !Sub |
+      VPC ID: /happyfamily/${Environment}/shared/vpc-id
+      Environment: /happyfamily/${Environment}/shared/environment
+      Region: /happyfamily/${Environment}/shared/region
+      Alerts Topic: /happyfamily/${Environment}/shared/alerts/sns-topic-arn
+    Export:
+      Name: !Sub '${AWS::StackName}-parameter-paths'
+
+  # Migration Information
+  MigrationStatus:
+    Description: Current migration status of shared infrastructure
+    Value: "PARAMETERS_ONLY - VPC and network resources still managed externally"
+    Export:
+      Name: !Sub '${AWS::StackName}-migration-status'

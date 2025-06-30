@@ -1,0 +1,42 @@
+[
+  {
+    "ParameterKey": "Environment",
+    "ParameterValue": "prod"
+  },
+  {
+    "ParameterKey": "ExistingVPCId",
+    "ParameterValue": "vpc-00117ef53e7493b75"
+  },
+  {
+    "ParameterKey": "ExistingPrivateSubnetIds",
+    "ParameterValue": "subnet-048b44df6f9ddf34a,subnet-09dc83d5ac89fe87f"
+  },
+  {
+    "ParameterKey": "ExistingAppSubnetIds", 
+    "ParameterValue": "subnet-051482f51f9bb8fd8,subnet-0ccc6af110bc4af1a"
+  },
+  {
+    "ParameterKey": "ExistingPublicSubnetIds",
+    "ParameterValue": "subnet-0b1e60ee50098ff42,subnet-0300fdc50d886fe77"
+  },
+  {
+    "ParameterKey": "ExistingOpenWebUISecurityGroupId",
+    "ParameterValue": "sg-0e61f0e5bbb80db41"
+  },
+  {
+    "ParameterKey": "ExistingBedrockGatewaySecurityGroupId",
+    "ParameterValue": "sg-043848c98935f6580"
+  },
+  {
+    "ParameterKey": "ExistingECSClusterName",
+    "ParameterValue": "CoparentAIDeploymentCluster"
+  },
+  {
+    "ParameterKey": "RedisNodeType",
+    "ParameterValue": "cache.t3.small"
+  },
+  {
+    "ParameterKey": "TimestreamRetentionDays",
+    "ParameterValue": "90"
+  }
+]

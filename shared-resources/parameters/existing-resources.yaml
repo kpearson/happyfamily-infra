@@ -1,0 +1,147 @@
+# Shared Resource Parameters
+# This file defines parameters for existing AWS resources that our new infrastructure will reference.
+# Future migration: These parameters can be replaced with actual resource definitions.
+
+# ====== NETWORK RESOURCES ======
+NetworkResources:
+  VPC:
+    Id: vpc-00117ef53e7493b75
+    CidrBlock: 10.0.0.0/24
+    Name: webui-vpc
+    
+  Subnets:
+    # Private subnets - ideal for Redis deployment
+    Private:
+      DataSubnet2A:
+        Id: subnet-048b44df6f9ddf34a
+        CidrBlock: 10.0.0.96/28
+        AvailabilityZone: us-west-2a
+        Name: webui-data-subnet-2a
+      DataSubnet2B:
+        Id: subnet-09dc83d5ac89fe87f
+        CidrBlock: 10.0.0.112/28
+        AvailabilityZone: us-west-2b
+        Name: webui-data-subnet-2b
+    
+    # App subnets - where existing ECS services run
+    App:
+      AppSubnet2A:
+        Id: subnet-051482f51f9bb8fd8
+        CidrBlock: 10.0.0.0/28
+        AvailabilityZone: us-west-2a
+        Name: webui-app-subnet-2a
+      AppSubnet2B:
+        Id: subnet-0ccc6af110bc4af1a
+        CidrBlock: 10.0.0.16/28
+        AvailabilityZone: us-west-2b
+        Name: webui-app-subnet-2b
+    
+    # Public subnets - for VPC endpoints and NAT gateway
+    Public:
+      PublicSubnet2A:
+        Id: subnet-0b1e60ee50098ff42
+        CidrBlock: 10.0.0.64/28
+        AvailabilityZone: us-west-2a
+        Name: webui-public-subnet-2a
+      PublicSubnet2B:
+        Id: subnet-0300fdc50d886fe77
+        CidrBlock: 10.0.0.80/28
+        AvailabilityZone: us-west-2b
+        Name: webui-public-subnet-2b
+
+  InternetGateway:
+    Id: igw-0c959af6fc75274b9
+    Name: webui-igw
+
+  NATGateway:
+    Id: nat-015e7ef35e2324961
+    PublicIP: 44.237.186.94
+    SubnetId: subnet-0b1e60ee50098ff42  # Public Subnet 2A
+
+# ====== SECURITY GROUPS ======
+SecurityGroups:
+  # Existing security groups that new resources will reference
+  Existing:
+    OpenWebUIContainer:
+      Id: sg-0e61f0e5bbb80db41
+      Name: coparentai-OpenWebUI-Container-sg
+      Description: Allow access on 8080 from ALB security group
+      
+    BedrockGatewayContainer:
+      Id: sg-043848c98935f6580
+      Name: coparentai-BedrockAccessGateway-Container-sg
+      Description: Allow HTTP (port 80) from security group OpenWebUI-Container-sg
+      
+    OpenWebUIALB:
+      Id: sg-0830dfd1d31860af5
+      Name: coparentai-OpenWebUI-ALB-sg
+      Description: Allow access on 8080 from specific IP addresses
+      
+    EFS:
+      Id: sg-03eb95f60198f56d4
+      Name: coparentai-OpenWebUI-EFS-sg
+      Description: Allow NFS traffic (port 2049) from OpenWebUI containers
+      
+    RDS:
+      Id: sg-0fb9a36de67e382e4
+      Name: open-webui-rds-sg
+      Description: Created by RDS management console
+
+# ====== COMPUTE RESOURCES ======
+ComputeResources:
+  ECS:
+    Cluster:
+      Name: CoparentAIDeploymentCluster
+      Arn: arn:aws:ecs:us-west-2:209479305950:cluster/CoparentAIDeploymentCluster
+      
+    Services:
+      OpenWebUI:
+        Name: coparentai-openwebui-service
+        Arn: arn:aws:ecs:us-west-2:209479305950:service/CoparentAIDeploymentCluster/coparentai-openwebui-service
+        
+      BedrockGateway:
+        Name: coparentai-bedrock-access-gateway-service
+        Arn: arn:aws:ecs:us-west-2:209479305950:service/CoparentAIDeploymentCluster/coparentai-bedrock-access-gateway-service
+
+# ====== DATABASE RESOURCES ======
+DatabaseResources:
+  RDS:
+    PostgreSQL:
+      Identifier: webui-db
+      Endpoint: webui-db.cde2c2ywwdk2.us-west-2.rds.amazonaws.com
+      Port: 5432
+      Engine: postgres
+      EngineVersion: "15.7"
+
+# ====== STORAGE RESOURCES ======
+StorageResources:
+  EFS:
+    FileSystem:
+      Id: fs-064c9fb69baf4d44c
+      Name: happyfamily-webui-efs
+      CreationToken: happyfamily-webui-efs
+
+# ====== LOAD BALANCER RESOURCES ======
+LoadBalancerResources:
+  ApplicationLoadBalancer:
+    Name: coparentai-open-webui-alb
+    DNSName: coparentai-open-webui-alb-57043558.us-west-2.elb.amazonaws.com
+
+# ====== DNS RESOURCES ======
+DNSResources:
+  Route53:
+    HostedZones:
+      # Private zone for service discovery
+      PrivateZone:
+        Name: bedrockforward.local
+        Type: private
+      # Public zones would be listed here
+
+# ====== ACCOUNT INFORMATION ======
+AccountInfo:
+  AccountId: "209479305950"
+  Region: us-west-2
+  DefaultTags:
+    Environment: production
+    Project: happyfamily
+    ManagedBy: cloudformation

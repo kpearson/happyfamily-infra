@@ -1,0 +1,474 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Existing HappyFamily Infrastructure - Documented for Reference'
+
+# This template documents the existing infrastructure for reference purposes
+# It is NOT intended to be deployed, but serves as documentation of current state
+
+Parameters:
+  Environment:
+    Type: String
+    Default: production
+    Description: Current environment
+
+Resources:
+  # ====== VPC INFRASTRUCTURE ======
+  
+  # Existing VPC
+  ExistingVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      VpcId: vpc-00117ef53e7493b75
+      CidrBlock: 10.0.0.0/24
+      EnableDnsHostnames: true
+      EnableDnsSupport: true
+      Tags:
+        - Key: Name
+          Value: webui-vpc
+
+  # Existing Internet Gateway
+  ExistingInternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      InternetGatewayId: igw-0c959af6fc75274b9
+      Tags:
+        - Key: Name
+          Value: webui-igw
+
+  # ====== SUBNETS ======
+  
+  # App Subnets
+  ExistingAppSubnet2A:
+    Type: AWS::EC2::Subnet
+    Properties:
+      SubnetId: subnet-051482f51f9bb8fd8
+      VpcId: !Ref ExistingVPC
+      CidrBlock: 10.0.0.0/28
+      AvailabilityZone: us-west-2a
+      Tags:
+        - Key: Name
+          Value: webui-app-subnet-2a
+
+  ExistingAppSubnet2B:
+    Type: AWS::EC2::Subnet
+    Properties:
+      SubnetId: subnet-0ccc6af110bc4af1a
+      VpcId: !Ref ExistingVPC
+      CidrBlock: 10.0.0.16/28
+      AvailabilityZone: us-west-2b
+      Tags:
+        - Key: Name
+          Value: webui-app-subnet-2b
+
+  # Bedrock Gateway Subnets
+  ExistingBedrockSubnet2A:
+    Type: AWS::EC2::Subnet
+    Properties:
+      SubnetId: subnet-0708c820ee8b3a7a7
+      VpcId: !Ref ExistingVPC
+      CidrBlock: 10.0.0.32/28
+      AvailabilityZone: us-west-2a
+      Tags:
+        - Key: Name
+          Value: webui-bedrock-gateway-subnet-2a
+
+  ExistingBedrockSubnet2B:
+    Type: AWS::EC2::Subnet
+    Properties:
+      SubnetId: subnet-038d26390f61299d1
+      VpcId: !Ref ExistingVPC
+      CidrBlock: 10.0.0.48/28
+      AvailabilityZone: us-west-2b
+      Tags:
+        - Key: Name
+          Value: webui-bedrock-gateway-subnet-2b
+
+  # Public Subnets
+  ExistingPublicSubnet2A:
+    Type: AWS::EC2::Subnet
+    Properties:
+      SubnetId: subnet-0b1e60ee50098ff42
+      VpcId: !Ref ExistingVPC
+      CidrBlock: 10.0.0.64/28
+      AvailabilityZone: us-west-2a
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: webui-public-subnet-2a
+
+  ExistingPublicSubnet2B:
+    Type: AWS::EC2::Subnet
+    Properties:
+      SubnetId: subnet-0300fdc50d886fe77
+      VpcId: !Ref ExistingVPC
+      CidrBlock: 10.0.0.80/28
+      AvailabilityZone: us-west-2b
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: webui-public-subnet-2b
+
+  # Data Subnets
+  ExistingDataSubnet2A:
+    Type: AWS::EC2::Subnet
+    Properties:
+      SubnetId: subnet-048b44df6f9ddf34a
+      VpcId: !Ref ExistingVPC
+      CidrBlock: 10.0.0.96/28
+      AvailabilityZone: us-west-2a
+      Tags:
+        - Key: Name
+          Value: webui-data-subnet-2a
+
+  ExistingDataSubnet2B:
+    Type: AWS::EC2::Subnet
+    Properties:
+      SubnetId: subnet-09dc83d5ac89fe87f
+      VpcId: !Ref ExistingVPC
+      CidrBlock: 10.0.0.112/28
+      AvailabilityZone: us-west-2b
+      Tags:
+        - Key: Name
+          Value: webui-data-subnet-2b
+
+  # ====== NAT GATEWAY ======
+  
+  ExistingNATGateway:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      NatGatewayId: nat-015e7ef35e2324961
+      SubnetId: !Ref ExistingPublicSubnet2A
+      AllocationId: eipalloc-0123456789abcdef0  # This would be the actual EIP allocation
+      Tags:
+        - Key: Name
+          Value: webui-nat-gateway
+
+  # ====== SECURITY GROUPS ======
+  
+  ExistingOpenWebUIALBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupId: sg-0830dfd1d31860af5
+      GroupName: coparentai-OpenWebUI-ALB-sg
+      GroupDescription: Allow access on 8080 from specific IP addresses
+      VpcId: !Ref ExistingVPC
+
+  ExistingOpenWebUIContainerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupId: sg-0e61f0e5bbb80db41
+      GroupName: coparentai-OpenWebUI-Container-sg
+      GroupDescription: Allow access on 8080 from ALB security group
+      VpcId: !Ref ExistingVPC
+
+  ExistingBedrockGatewaySecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupId: sg-043848c98935f6580
+      GroupName: coparentai-BedrockAccessGateway-Container-sg
+      GroupDescription: Allow HTTP (port 80) from security group OpenWebUI-Container-sg
+      VpcId: !Ref ExistingVPC
+
+  ExistingEFSSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupId: sg-03eb95f60198f56d4
+      GroupName: coparentai-OpenWebUI-EFS-sg
+      GroupDescription: Allow NFS traffic (port 2049) from security group coparentai-OpenWebUI-Container-sg
+      VpcId: !Ref ExistingVPC
+
+  ExistingRDSSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupId: sg-0fb9a36de67e382e4
+      GroupName: open-webui-rds-sg
+      GroupDescription: Created by RDS management console
+      VpcId: !Ref ExistingVPC
+
+  # ====== ECS INFRASTRUCTURE ======
+  
+  ExistingECSCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: CoparentAIDeploymentCluster
+      ClusterSettings:
+        - Name: containerInsights
+          Value: enabled
+
+  # ====== RDS DATABASE ======
+  
+  ExistingRDSDatabase:
+    Type: AWS::RDS::DBInstance
+    Properties:
+      DBInstanceIdentifier: webui-db
+      DBInstanceClass: db.t4g.micro
+      Engine: postgres
+      EngineVersion: "15.7"
+      AllocatedStorage: 20
+      DBName: postgres
+      MasterUsername: postgres
+      VPCSecurityGroups:
+        - !Ref ExistingRDSSecurityGroup
+      DBSubnetGroupName: default-vpc-00117ef53e7493b75
+
+  # ====== EFS FILE SYSTEM ======
+  
+  ExistingEFS:
+    Type: AWS::EFS::FileSystem
+    Properties:
+      FileSystemId: fs-064c9fb69baf4d44c
+      CreationToken: happyfamily-webui-efs
+      Encrypted: true
+      PerformanceMode: generalPurpose
+      ThroughputMode: burstable
+      FileSystemTags:
+        - Key: Name
+          Value: happyfamily-webui-efs
+
+  # ====== COGNITO AUTHENTICATION ======
+  
+  # Development User Pool
+  ExistingCognitoUserPoolDev:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolId: us-west-2_YNC88iNLt
+      UserPoolName: happyfamily-user-pool
+      EstimatedNumberOfUsers: 8
+      DeletionProtection: ACTIVE
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      EmailConfiguration:
+        SourceArn: arn:aws:ses:us-west-2:209479305950:identity/support@steadyvoice.ai
+        ReplyToEmailAddress: no-reply@steadyvoice.ai
+        EmailSendingAccount: DEVELOPER
+      LambdaConfig:
+        PreTokenGeneration: arn:aws:lambda:us-west-2:209479305950:function:happyfamily-auth-pre-token-generation
+        PreTokenGenerationConfig:
+          LambdaVersion: V3_0
+          LambdaArn: arn:aws:lambda:us-west-2:209479305950:function:happyfamily-auth-pre-token-generation
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Required: false
+          Mutable: true
+        - Name: name
+          AttributeDataType: String
+          Required: false
+          Mutable: true
+        - Name: custom:subscription_status
+          AttributeDataType: String
+          Required: false
+          Mutable: true
+        - Name: custom:subscription_tier
+          AttributeDataType: String
+          Required: false
+          Mutable: true
+        - Name: custom:trial_end_date
+          AttributeDataType: String
+          Required: false
+          Mutable: true
+        - Name: custom:stripe_customer_id
+          AttributeDataType: String
+          Required: false
+          Mutable: true
+
+  # Production User Pool
+  ExistingCognitoUserPoolProd:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolId: us-west-2_qNU9agxk0
+      UserPoolName: happyfamily-prd-user-pool
+      EstimatedNumberOfUsers: 4
+      DeletionProtection: ACTIVE
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      EmailConfiguration:
+        SourceArn: arn:aws:ses:us-west-2:209479305950:identity/support@steadyvoice.ai
+        ReplyToEmailAddress: no-reply@steadyvoice.ai
+        EmailSendingAccount: DEVELOPER
+      Domain: us-west-2qnu9agxk0
+      CustomDomain: auth.steadyvoice.ai
+      Schema:
+        - Name: email
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+        - Name: name
+          AttributeDataType: String
+          Required: true
+          Mutable: true
+        - Name: custom:subscription_status
+          AttributeDataType: String
+          Required: false
+          Mutable: true
+        - Name: custom:subscription_tier
+          AttributeDataType: String
+          Required: false
+          Mutable: true
+        - Name: custom:trial_end_date
+          AttributeDataType: String
+          Required: false
+          Mutable: true
+        - Name: custom:stripe_customer_id
+          AttributeDataType: String
+          Required: false
+          Mutable: false
+
+  # User Pool Client (Development)
+  ExistingCognitoUserPoolClientDev:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientId: 3vlafal9aiojub9nicsbta0744
+      ClientName: happy-family-backend
+      UserPoolId: !Ref ExistingCognitoUserPoolDev
+      RefreshTokenValidity: 30
+      AccessTokenValidity: 60
+      IdTokenValidity: 60
+      TokenValidityUnits:
+        AccessToken: minutes
+        IdToken: minutes
+        RefreshToken: days
+      ExplicitAuthFlows:
+        - ALLOW_REFRESH_TOKEN_AUTH
+        - ALLOW_USER_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_USER_SRP_AUTH
+      SupportedIdentityProviders:
+        - COGNITO
+      CallbackURLs:
+        - http://localhost:3000/oauth/cognito/callback
+        - http://localhost:5173/oauth/cognito/callback
+        - http://localhost:8080/oauth/cognito/callback
+        - https://app.steadyvoice.ai/oauth/cognito/callback
+      LogoutURLs:
+        - http://localhost:5173/auth/signout
+        - https://app.steadyvoice.ai/auth/signout
+        - https://localhost:3000/auth/signout
+      AllowedOAuthFlows:
+        - code
+      AllowedOAuthScopes:
+        - email
+        - openid
+        - profile
+      AllowedOAuthFlowsUserPoolClient: true
+
+  # Pre-Token Generation Lambda Function
+  ExistingCognitoPreTokenLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: happyfamily-auth-pre-token-generation
+      FunctionArn: arn:aws:lambda:us-west-2:209479305950:function:happyfamily-auth-pre-token-generation
+      Runtime: python3.12
+      Handler: lambda_function.lambda_handler
+      Role: arn:aws:iam::209479305950:role/service-role/happyfamily-auth-pre-token-generation-role-nvbyiqme
+      Timeout: 3
+      MemorySize: 128
+      Architectures:
+        - arm64
+
+# ====== OUTPUTS FOR INTEGRATION ======
+
+Outputs:
+  VPCId:
+    Description: Existing VPC ID for TimeStream and Redis integration
+    Value: vpc-00117ef53e7493b75
+    Export:
+      Name: !Sub '${AWS::StackName}-vpc-id'
+
+  PrivateSubnetIds:
+    Description: Private subnet IDs for Redis ElastiCache deployment
+    Value: !Join
+      - ','
+      - - subnet-048b44df6f9ddf34a  # Data subnet 2a
+        - subnet-09dc83d5ac89fe87f  # Data subnet 2b
+    Export:
+      Name: !Sub '${AWS::StackName}-private-subnets'
+
+  AppSubnetIds:
+    Description: App subnet IDs where ECS services run
+    Value: !Join
+      - ','
+      - - subnet-051482f51f9bb8fd8  # App subnet 2a
+        - subnet-0ccc6af110bc4af1a  # App subnet 2b
+    Export:
+      Name: !Sub '${AWS::StackName}-app-subnets'
+
+  OpenWebUIContainerSecurityGroupId:
+    Description: Security group ID for OpenWebUI containers
+    Value: sg-0e61f0e5bbb80db41
+    Export:
+      Name: !Sub '${AWS::StackName}-openwebui-sg'
+
+  BedrockGatewaySecurityGroupId:
+    Description: Security group ID for Bedrock Gateway containers
+    Value: sg-043848c98935f6580
+    Export:
+      Name: !Sub '${AWS::StackName}-bedrock-sg'
+
+  ECSClusterName:
+    Description: ECS cluster name for service deployment
+    Value: CoparentAIDeploymentCluster
+    Export:
+      Name: !Sub '${AWS::StackName}-ecs-cluster'
+
+  ECSClusterArn:
+    Description: ECS cluster ARN
+    Value: arn:aws:ecs:us-west-2:209479305950:cluster/CoparentAIDeploymentCluster
+    Export:
+      Name: !Sub '${AWS::StackName}-ecs-cluster-arn'
+
+  # ====== COGNITO OUTPUTS ======
+
+  CognitoUserPoolDevId:
+    Description: Development Cognito User Pool ID
+    Value: us-west-2_YNC88iNLt
+    Export:
+      Name: !Sub '${AWS::StackName}-cognito-userpool-dev-id'
+
+  CognitoUserPoolProdId:
+    Description: Production Cognito User Pool ID
+    Value: us-west-2_qNU9agxk0
+    Export:
+      Name: !Sub '${AWS::StackName}-cognito-userpool-prod-id'
+
+  CognitoUserPoolDevArn:
+    Description: Development Cognito User Pool ARN
+    Value: arn:aws:cognito-idp:us-west-2:209479305950:userpool/us-west-2_YNC88iNLt
+    Export:
+      Name: !Sub '${AWS::StackName}-cognito-userpool-dev-arn'
+
+  CognitoUserPoolProdArn:
+    Description: Production Cognito User Pool ARN
+    Value: arn:aws:cognito-idp:us-west-2:209479305950:userpool/us-west-2_qNU9agxk0
+    Export:
+      Name: !Sub '${AWS::StackName}-cognito-userpool-prod-arn'
+
+  CognitoClientDevId:
+    Description: Development Cognito User Pool Client ID
+    Value: 3vlafal9aiojub9nicsbta0744
+    Export:
+      Name: !Sub '${AWS::StackName}-cognito-client-dev-id'
+
+  CognitoPreTokenLambdaArn:
+    Description: Pre-token generation Lambda function ARN
+    Value: arn:aws:lambda:us-west-2:209479305950:function:happyfamily-auth-pre-token-generation
+    Export:
+      Name: !Sub '${AWS::StackName}-cognito-pretoken-lambda-arn'
+
+  # ====== INTEGRATION SUMMARY ======
+
+  IntegrationSummary:
+    Description: Summary of existing infrastructure available for new services
+    Value: !Sub |
+      VPC: vpc-00117ef53e7493b75 (10.0.0.0/24)
+      App Subnets: subnet-051482f51f9bb8fd8, subnet-0ccc6af110bc4af1a
+      Data Subnets: subnet-048b44df6f9ddf34a, subnet-09dc83d5ac89fe87f
+      Public Subnets: subnet-0b1e60ee50098ff42, subnet-0300fdc50d886fe77
+      Security Groups: sg-0e61f0e5bbb80db41 (OpenWebUI), sg-043848c98935f6580 (Bedrock)
+      ECS Cluster: CoparentAIDeploymentCluster
+      Auth: Cognito User Pools (dev: us-west-2_YNC88iNLt, prod: us-west-2_qNU9agxk0)
+    Export:
+      Name: !Sub '${AWS::StackName}-integration-summary'

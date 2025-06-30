@@ -1,0 +1,24 @@
+{
+    "InternetGateways": [
+        {
+            "Attachments": [
+                {
+                    "State": "available",
+                    "VpcId": "vpc-00117ef53e7493b75"
+                }
+            ],
+            "InternetGatewayId": "igw-0c959af6fc75274b9",
+            "OwnerId": "209479305950",
+            "Tags": [
+                {
+                    "Key": "Project",
+                    "Value": "happyfamily"
+                },
+                {
+                    "Key": "Name",
+                    "Value": "coparentai-internet-gateway"
+                }
+            ]
+        }
+    ]
+}

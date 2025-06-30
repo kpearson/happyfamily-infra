@@ -1,0 +1,6 @@
+[
+  {
+    "ParameterKey": "ExistingVPCCidr",
+    "ParameterValue": "10.0.0.0/24"
+  }
+]

@@ -1,0 +1,48 @@
+{
+    "HostedZones": [
+        {
+            "Id": "/hostedzone/Z071154330BRJUR3EXB12",
+            "Name": "familybridgeai.com.",
+            "CallerReference": "f237a9a6-0038-462a-b622-22e0d8b84d79",
+            "Config": {
+                "Comment": "",
+                "PrivateZone": false
+            },
+            "ResourceRecordSetCount": 3
+        },
+        {
+            "Id": "/hostedzone/Z0488767V9IZKU8H750M",
+            "Name": "steadyvoice.ai.",
+            "CallerReference": "e4223b24-fafe-43d3-9026-579dd3fd29a5",
+            "Config": {
+                "Comment": "",
+                "PrivateZone": false
+            },
+            "ResourceRecordSetCount": 20
+        },
+        {
+            "Id": "/hostedzone/Z0392358337WM2DFAIVSL",
+            "Name": "parentbridgeai.com.",
+            "CallerReference": "90f11444-d4c0-4df2-b71d-fca07bcd1c13",
+            "Config": {
+                "Comment": "",
+                "PrivateZone": false
+            },
+            "ResourceRecordSetCount": 4
+        },
+        {
+            "Id": "/hostedzone/Z08105933FIAVECMRQ6WB",
+            "Name": "bedrockforward.local.",
+            "CallerReference": "7mtzk2jd4pr5mgqctr2wrmcgp242akmr-6pjii2ck-m4onryhvxeswmxw77mfe23qdzvedb6o3oms5ybspdbr2ojbembja====",
+            "Config": {
+                "Comment": "Created by AWS Cloud Map namespace with ARN arn:aws:servicediscovery:us-west-2:209479305950:namespace/ns-z5q7opidek6rpord",
+                "PrivateZone": true
+            },
+            "ResourceRecordSetCount": 3,
+            "LinkedService": {
+                "ServicePrincipal": "servicediscovery.amazonaws.com",
+                "Description": "arn:aws:servicediscovery:us-west-2:209479305950:namespace/ns-z5q7opidek6rpord"
+            }
+        }
+    ]
+}

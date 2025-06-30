@@ -1,0 +1,34 @@
+{
+    "LoadBalancers": [
+        {
+            "LoadBalancerArn": "arn:aws:elasticloadbalancing:us-west-2:209479305950:loadbalancer/app/coparentai-open-webui-alb/d3e37ebee0471c1d",
+            "DNSName": "coparentai-open-webui-alb-57043558.us-west-2.elb.amazonaws.com",
+            "CanonicalHostedZoneId": "Z1H1FL5HABSF5",
+            "CreatedTime": "2025-01-17T00:57:29.853000+00:00",
+            "LoadBalancerName": "coparentai-open-webui-alb",
+            "Scheme": "internet-facing",
+            "VpcId": "vpc-00117ef53e7493b75",
+            "State": {
+                "Code": "active"
+            },
+            "Type": "application",
+            "AvailabilityZones": [
+                {
+                    "ZoneName": "us-west-2b",
+                    "SubnetId": "subnet-0300fdc50d886fe77",
+                    "LoadBalancerAddresses": []
+                },
+                {
+                    "ZoneName": "us-west-2a",
+                    "SubnetId": "subnet-0b1e60ee50098ff42",
+                    "LoadBalancerAddresses": []
+                }
+            ],
+            "SecurityGroups": [
+                "sg-0830dfd1d31860af5"
+            ],
+            "IpAddressType": "ipv4",
+            "EnablePrefixForIpv6SourceNat": "off"
+        }
+    ]
+}
