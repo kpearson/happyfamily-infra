@@ -1,0 +1,53 @@
+project:
+  name: happyfamily-shared-data
+  owner: happyfamily
+  regions:
+    - us-west-2
+  parameters:
+    Environment: prod
+  # Cleanup settings
+  cleanup: true
+  delete_on_failure: true
+
+tests:
+  shared-data-prod:
+    description: "Production deployment test for shared data infrastructure"
+    template: cloudformation/shared-data-infrastructure.yaml
+    parameter_input: shared-resources/parameters/shared-prod-parameters.json
+    regions:
+      - us-west-2
+    post_deploy:
+      - tests/comprehensive_validation.sh shared-data-prod prod
+
+  shared-infrastructure-prod:
+    description: "Production deployment test for shared infrastructure monitoring"
+    template: cloudformation/shared-infrastructure.yaml  
+    parameter_input: shared-resources/parameters/shared-prod-parameters.json
+    regions:
+      - us-west-2
+    post_deploy:
+      - tests/validate_parameter_store.sh shared-infrastructure-prod prod
+
+  # Future test for staging environment
+  # shared-data-staging:
+  #   description: "Staging deployment test (when staging environment is implemented)"
+  #   template: cloudformation/shared-data-infrastructure.yaml
+  #   parameters:
+  #     Environment: staging
+  #     RedisNodeType: cache.t3.micro
+  #     TimestreamRetentionDays: 30
+  #   regions:
+  #     - us-west-2
+  #   post_deploy:
+  #     - tests/comprehensive_validation.sh shared-data-staging staging
+
+# Test configuration
+general:
+  # Test behavior
+  verbose: true
+  # Reporting
+  create_html_report: true
+  # Parallelization 
+  parallel_tests: true
+  # Timeout settings
+  test_timeout: 3600  # 1 hour timeout for tests
