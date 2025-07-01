@@ -1,110 +1,128 @@
-# HappyFamily Infrastructure
-
-AWS infrastructure as code for the HappyFamily services ecosystem.
+# HappyFamily Infrastructure - Simplified Usage Limits
 
 ## Overview
 
-This repository manages AWS infrastructure using CloudFormation, with a focus on token usage tracking infrastructure that integrates with existing services. The infrastructure is designed to support multiple services and teams collaborating across different codebases.
+This repository contains the simplified infrastructure for implementing per-user Bedrock usage limits using Redis counters and backend integration.
+
+## Architecture
+
+The simplified approach eliminates complex TimeStream tracking in favor of:
+- **Redis-based usage counters** for real-time limit enforcement
+- **Backend service integration** with existing Cognito authentication
+- **Eventual consistency** with user-friendly soft limits
+- **Zero additional infrastructure** beyond existing Redis
+
+## Documentation
+
+- **[Simplified Planning Doc](docs/simplified-cognito-bedrock-limits.md)** - Complete architecture and implementation guide
+- **[Multi-Service Architecture](docs/multi-service-architecture.md)** - Project structure for extensibility
+- **[Deployment Guide](docs/deployment-guide.md)** - CloudFormation deployment instructions
 
 ## Quick Start
 
-### Deploy Token Usage Tracking Infrastructure
+1. **Deploy Redis Infrastructure**:
+   ```bash
+   aws cloudformation deploy \
+     --template-file cloudformation/shared-data-infrastructure.yaml \
+     --stack-name happyfamily-redis-prod \
+     --parameter-overrides file://shared-resources/parameters/shared-data-prod-parameters.json \
+     --capabilities CAPABILITY_NAMED_IAM
+   ```
 
-```bash
-# Deploy to development environment
-./scripts/deploy-usage-tracking.sh --environment dev
+2. **Integrate with Backend**: Add Redis usage tracking to existing Bedrock calls (see simplified planning doc)
 
-# Deploy to production environment
-./scripts/deploy-usage-tracking.sh --environment prod
-```
-
-### Prerequisites
-
-- AWS CLI configured with `happyfamily` profile
-- CloudFormation deployment permissions
-- Access to existing VPC: `vpc-00117ef53e7493b75`
+3. **Configure Usage Tiers**: Update Parameter Store with tier limits
 
 ## Repository Structure
 
 ```
 happyfamily-infra/
 ├── cloudformation/                    # CloudFormation templates
-│   └── usage-tracking-infrastructure.yaml
+│   └── shared-data-infrastructure.yaml  # Redis infrastructure
 ├── scripts/                          # Deployment and management scripts
-│   ├── deploy-usage-tracking.sh
-│   └── delete-usage-tracking.sh
 ├── shared-resources/                 # Shared configuration and parameters
 │   ├── parameters/
 │   └── cloudformation-parameters/
 ├── existing-infrastructure/          # Documentation of current AWS state
-└── docs/                            # Additional documentation
+├── docs/                            # Architecture documentation
+│   ├── simplified-cognito-bedrock-limits.md
+│   ├── multi-service-architecture.md
+│   └── deployment-guide.md
+└── tests/                           # Infrastructure validation
 ```
+
+## Key Features
+
+- **Zero Infrastructure Cost**: Uses existing Redis instance
+- **1-Week Implementation**: Minimal backend changes required
+- **User-Friendly Limits**: Soft enforcement with graceful overages
+- **Real-Time Tracking**: Immediate limit checking with async updates
+- **Extensible Framework**: Ready for additional services
 
 ## Infrastructure Components
 
-### Current: Token Usage Tracking
-- **TimeStream Database**: Time-series analytics for token usage
-- **Redis ElastiCache**: Real-time usage limit checking
-- **VPC Integration**: Deployed in existing `webui-vpc`
-- **Multi-AZ**: Production deployments across us-west-2a and us-west-2b
+### Current: Redis Usage Tracking
+- **Redis ElastiCache**: Per-user usage counters with auto-expiration
+- **VPC Integration**: Deployed in existing private subnets
+- **Parameter Store**: Service discovery and configuration
+- **IAM Roles**: ECS task permissions for Redis access
 
 ### Integration Strategy
 - **Minimal Integration**: References existing infrastructure without importing
 - **Low Risk**: No disruption to existing services
-- **Future Ready**: Structured for migration to comprehensive management
+- **Backend-Only**: All logic in existing ECS services
 
-## Key Features
+## Cost
 
-- ✅ Multi-service collaboration support
-- ✅ Environment separation (dev/prod)
-- ✅ Cost optimization with right-sized instances
-- ✅ Comprehensive monitoring and alerting
-- ✅ Security best practices with private networking
-- ✅ Service discovery integration
+- **Redis**: $0 (existing infrastructure)
+- **Additional Services**: $0 (none required)
+- **Total Monthly Cost**: ~$5-10 for Redis only
 
-## Documentation
+## Benefits vs Complex Approach
 
-- **[Token Tracking README](TOKEN_TRACKING_README.md)**: Complete design documentation
-- **[Integration Requirements](existing-infrastructure/docs/integration-requirements.md)**: Analysis of existing infrastructure
-- **[Migration Guide](docs/migration-to-comprehensive-management.md)**: Future comprehensive management strategy
+- ✅ **90% less complexity** - No TimeStream, Lambda processors, or cross-service coordination
+- ✅ **Faster development** - 1 week vs months of implementation
+- ✅ **Better user experience** - Soft limits with upgrade prompts
+- ✅ **Lower costs** - No additional AWS services
+- ✅ **Easier maintenance** - Single point of implementation
 
 ## Environment Configuration
 
 ### Development
-- TimeStream: 30-day retention, single Redis node
-- Cost: ~$10-20/month
-- Instance: `cache.t3.micro`
+- Redis: Single node, `cache.t3.micro`
+- Cost: ~$5/month
+- Usage limits: Conservative defaults
 
 ### Production  
-- TimeStream: 90-day retention, Multi-AZ Redis cluster
-- Cost: ~$70-250/month
-- Instance: `cache.t3.small` or `cache.r6g.large`
+- Redis: Single node, `cache.t3.micro` (free tier eligible)
+- Cost: ~$10/month
+- Usage limits: Tiered (free/premium/enterprise)
 
 ## Integration with Existing Services
 
 The infrastructure integrates with existing ECS services:
 
-- **OpenWebUI Service**: Container access to Redis and TimeStream
-- **Bedrock Gateway Service**: Usage tracking and limit enforcement
-- **Future Services**: Designed for easy onboarding of new services
+- **Backend Service**: Redis usage tracking integration
+- **Cognito**: User authentication and tier management
+- **Parameter Store**: Configuration and service discovery
 
-### Service Onboarding
-1. Add service security group to Redis access rules
-2. Grant TimeStream IAM permissions
-3. Configure service discovery for Redis endpoint
-4. Update monitoring dashboards
+### Backend Integration Steps
+1. Add Redis client to existing backend
+2. Implement usage tracking in Bedrock call handler
+3. Configure tier limits from Parameter Store
+4. Add upgrade prompts to UI
 
 ## Team Collaboration
 
-Multiple teams across different codebases use this infrastructure:
-- Namespace isolation via Redis key prefixes
-- Service-specific IAM roles and permissions
+Multiple teams across different codebases can use this infrastructure:
+- Simple Redis key structure for usage tracking
+- Service-specific configuration via Parameter Store
 - Shared monitoring with per-service metrics
-- Change management with infrastructure versioning
+- Minimal coordination required
 
 ## Support
 
 For deployment issues or infrastructure questions, see:
 - CloudFormation stack events in AWS Console
-- CloudWatch logs for deployment scripts
+- CloudWatch logs for Redis performance
 - Infrastructure survey data in `existing-infrastructure/raw-data/`
