@@ -1,0 +1,430 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Bedrock Gateway Service - ECS service with task definition and ALB integration'
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [staging, prod]
+    Default: prod
+    Description: Deployment environment
+  
+  # ====== NETWORK CONFIGURATION ======
+  VPCId:
+    Type: AWS::EC2::VPC::Id
+    Default: vpc-00117ef53e7493b75
+    Description: VPC ID where the service will be deployed
+  
+  PrivateSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Default: "subnet-038d26390f61299d1,subnet-0708c820ee8b3a7a7"
+    Description: Private subnet IDs where the service will run
+  
+  # ====== SERVICE CONFIGURATION ======
+  ServiceName:
+    Type: String
+    Default: BedrockGateway
+    Description: Name of the ECS service
+  
+  ContainerImage:
+    Type: String
+    Default: 209479305950.dkr.ecr.us-west-2.amazonaws.com/coparentai/bedrock-access-gateway-ecr:997c9813
+    Description: Container image URI from ECR
+  
+  TaskCpu:
+    Type: Number
+    Default: 256
+    AllowedValues: [256, 512, 1024, 2048, 4096]
+    Description: CPU units for the task (1024 = 1 vCPU)
+  
+  TaskMemory:
+    Type: Number
+    Default: 512
+    AllowedValues: [512, 768, 1024, 2048, 4096, 8192]
+    Description: Memory (MB) for the task
+  
+  DesiredCount:
+    Type: Number
+    Default: 1
+    MinValue: 0
+    MaxValue: 10
+    Description: Desired number of tasks to run
+  
+  ContainerPort:
+    Type: Number
+    Default: 80
+    Description: Port on which the container listens
+  
+  # ====== AUTO-SCALING CONFIGURATION ======
+  MinTasks:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 10
+    Description: Minimum number of tasks for auto-scaling
+  
+  MaxTasks:
+    Type: Number
+    Default: 3
+    MinValue: 1
+    MaxValue: 10
+    Description: Maximum number of tasks for auto-scaling
+  
+  TargetCPUUtilization:
+    Type: Number
+    Default: 50
+    MinValue: 10
+    MaxValue: 100
+    Description: Target CPU utilization percentage for auto-scaling
+
+Resources:
+  # ====== IAM ROLES ======
+  
+  # Task execution role for ECS
+  BedrockGatewayTaskExecutionRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub '${ServiceName}-TaskExecutionRole-${Environment}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: SSMParameterAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameters
+                  - ssm:GetParameter
+                  - ssm:GetParametersByPath
+                Resource:
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/bedrock-gateway/*'
+      Tags:
+        - Key: Name
+          Value: !Sub '${ServiceName}-TaskExecutionRole-${Environment}'
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Task role for application runtime permissions
+  BedrockGatewayTaskRole:
+    Type: AWS::IAM::Role
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RoleName: !Sub '${ServiceName}-TaskRole-${Environment}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonBedrockFullAccess
+      Policies:
+        - PolicyName: S3Access
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:ListBucket
+                Resource:
+                  - !Sub 'arn:aws:s3:::happyfamily-${Environment}-*'
+                  - !Sub 'arn:aws:s3:::happyfamily-${Environment}-*/*'
+        - PolicyName: RedisAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - elasticache:DescribeCacheClusters
+                  - elasticache:DescribeReplicationGroups
+                Resource: '*'
+      Tags:
+        - Key: Name
+          Value: !Sub '${ServiceName}-TaskRole-${Environment}'
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # ====== SECURITY GROUP ======
+  
+  # Security group for Bedrock Gateway service
+  BedrockGatewaySecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub '${ServiceName}-SecurityGroup-${Environment}'
+      GroupDescription: !Sub 'Security group for ${ServiceName} ECS service - allows internal access only'
+      VpcId: !Ref VPCId
+      SecurityGroupIngress:
+        # Allow inbound traffic from ECS instances
+        - IpProtocol: tcp
+          FromPort: !Ref ContainerPort
+          ToPort: !Ref ContainerPort
+          SourceSecurityGroupId: !ImportValue 
+            Fn::Sub: 'shared-infrastructure-${Environment}-ecs-instance-sg'
+          Description: Allow traffic from ECS instances
+      SecurityGroupEgress:
+        # Allow all outbound traffic (needed for Bedrock API calls)
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+          Description: Allow all outbound traffic
+      Tags:
+        - Key: Name
+          Value: !Sub '${ServiceName}-SecurityGroup-${Environment}'
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # ====== NOTE ======
+  # Service Discovery requires additional IAM permissions
+  # For now, WebUI will connect directly to the ECS service
+  # ====== SERVICE DISCOVERY ======
+  
+  # Service Discovery Service for internal communication
+  BedrockGatewayServiceDiscovery:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: bedrock-gateway
+      DnsConfig:
+        NamespaceId:
+          Fn::ImportValue: !Sub 'shared-infrastructure-${Environment}-namespace-id'
+        DnsRecords:
+          - Type: A
+            TTL: 60
+      HealthCheckCustomConfig:
+        FailureThreshold: 1
+      Tags:
+        - Key: Name
+          Value: !Sub '${ServiceName}-ServiceDiscovery-${Environment}'
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # ====== TASK DEFINITION ======
+  
+  BedrockGatewayTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Family: !Sub '${ServiceName}-TaskDefinition-${Environment}'
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - EC2
+      Cpu: !Ref TaskCpu
+      Memory: !Ref TaskMemory
+      ExecutionRoleArn: !Ref BedrockGatewayTaskExecutionRole
+      TaskRoleArn: !Ref BedrockGatewayTaskRole
+      ContainerDefinitions:
+        - Name: !Sub '${ServiceName}-container'
+          Image: !Ref ContainerImage
+          Essential: true
+          Cpu: !Ref TaskCpu
+          Memory: !Ref TaskMemory
+          PortMappings:
+            - ContainerPort: !Ref ContainerPort
+              Protocol: tcp
+          Environment:
+            - Name: AWS_DEFAULT_REGION
+              Value: !Ref AWS::Region
+            - Name: ENVIRONMENT
+              Value: !Ref Environment
+          
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref BedrockGatewayLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+              awslogs-create-group: 'true'
+          
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - !Sub 'python -c "import urllib.request; urllib.request.urlopen(\"http://localhost:${ContainerPort}/health\").read()" || exit 1'
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 60
+      
+      Tags:
+        - Key: Name
+          Value: !Sub '${ServiceName}-TaskDefinition-${Environment}'
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # ====== CLOUDWATCH LOGS ======
+  
+  BedrockGatewayLogGroup:
+    Type: AWS::Logs::LogGroup
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      LogGroupName: !Sub '/ecs/${ServiceName}-${Environment}'
+      RetentionInDays: 7
+      Tags:
+        - Key: Name
+          Value: !Sub '${ServiceName}-LogGroup-${Environment}'
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # ====== ECS SERVICE ======
+  
+  BedrockGatewayService:
+    Type: AWS::ECS::Service
+    Properties:
+      ServiceName: !Sub '${ServiceName}-${Environment}'
+      Cluster:
+        Fn::ImportValue: !Sub 'shared-infrastructure-${Environment}-cluster-arn'
+      TaskDefinition: !Ref BedrockGatewayTaskDefinition
+      LaunchType: EC2
+      DesiredCount: !Ref DesiredCount
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          SecurityGroups:
+            - !Ref BedrockGatewaySecurityGroup
+          Subnets: !Ref PrivateSubnetIds
+          AssignPublicIp: DISABLED
+      ServiceRegistries:
+        - RegistryArn: !GetAtt BedrockGatewayServiceDiscovery.Arn
+      PlacementConstraints: []
+      DeploymentConfiguration:
+        MaximumPercent: 200
+        MinimumHealthyPercent: 50
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      EnableExecuteCommand: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${ServiceName}-Service-${Environment}'
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # ====== AUTO SCALING ======
+  
+  # Service Auto Scaling Target
+  ServiceScalingTarget:
+    Type: AWS::ApplicationAutoScaling::ScalableTarget
+    Properties:
+      MaxCapacity: !Ref MaxTasks
+      MinCapacity: !Ref MinTasks
+      ResourceId: !Sub 'service/HappyFamily/${BedrockGatewayService.Name}'
+      RoleARN: !Sub 'arn:aws:iam::${AWS::AccountId}:role/aws-service-role/ecs.application-autoscaling.amazonaws.com/AWSServiceRoleForApplicationAutoScaling_ECSService'
+      ScalableDimension: ecs:service:DesiredCount
+      ServiceNamespace: ecs
+
+  # CPU-based Auto Scaling Policy
+  ServiceScalingPolicy:
+    Type: AWS::ApplicationAutoScaling::ScalingPolicy
+    Properties:
+      PolicyName: !Sub '${ServiceName}-cpu-scaling-${Environment}'
+      PolicyType: TargetTrackingScaling
+      ScalingTargetId: !Ref ServiceScalingTarget
+      TargetTrackingScalingPolicyConfiguration:
+        PredefinedMetricSpecification:
+          PredefinedMetricType: ECSServiceAverageCPUUtilization
+        TargetValue: !Ref TargetCPUUtilization
+        ScaleInCooldown: 300
+        ScaleOutCooldown: 60
+
+  # CloudWatch Alarm for high CPU utilization
+  HighCPUAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${ServiceName}-HighCPU-${Environment}'
+      AlarmDescription: !Sub 'Triggers when ${ServiceName} CPU utilization is high'
+      MetricName: CPUUtilization
+      Namespace: AWS/ECS
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: ServiceName
+          Value: !GetAtt BedrockGatewayService.Name
+        - Name: ClusterName
+          Value: HappyFamily
+      TreatMissingData: notBreaching
+
+Outputs:
+  ServiceArn:
+    Description: ARN of the ECS service
+    Value: !Ref BedrockGatewayService
+    Export:
+      Name: !Sub '${AWS::StackName}-service-arn'
+  
+  ServiceName:
+    Description: Name of the ECS service
+    Value: !Ref BedrockGatewayService
+    Export:
+      Name: !Sub '${AWS::StackName}-service-name'
+  
+  ServiceDiscoveryServiceName:
+    Description: Service Discovery service name (port discovered via SRV record)
+    Value: !Sub 'bedrock-gateway.${Environment}.happyfamily.local'
+    Export:
+      Name: !Sub '${AWS::StackName}-service-discovery-name'
+  
+  ServiceDiscoveryServiceArn:
+    Description: Service Discovery service ARN
+    Value: !GetAtt BedrockGatewayServiceDiscovery.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-service-discovery-arn'
+  
+  ServiceDiscoveryUrl:
+    Description: Service Discovery URL for internal communication (use SRV record for port discovery)
+    Value: !Sub 'http://bedrock-gateway.${Environment}.happyfamily.local'
+    Export:
+      Name: !Sub '${AWS::StackName}-service-discovery-url'
+  
+  TaskDefinitionArn:
+    Description: ARN of the task definition
+    Value: !Ref BedrockGatewayTaskDefinition
+    Export:
+      Name: !Sub '${AWS::StackName}-task-definition-arn'
+  
+  LogGroupName:
+    Description: Name of the CloudWatch log group
+    Value: !Ref BedrockGatewayLogGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-log-group-name'

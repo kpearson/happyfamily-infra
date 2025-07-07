@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "test-review": {
+      "command": "node",
+      "args": [
+        "/Users/kit/Code/happyfamily/happyfamily-infra/mcp-server/dist/index.js"
+      ]
+    }
+  }
+}

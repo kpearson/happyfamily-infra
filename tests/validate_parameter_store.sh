@@ -8,6 +8,7 @@ set -euo pipefail
 STACK_NAME="${1:-shared-data-prod}"
 ENVIRONMENT="${2:-prod}"
 REGION="${AWS_REGION:-us-west-2}"
+PROFILE="${AWS_PROFILE:-happyfamily}"
 
 log() {
   echo "[$(date +'%Y-%m-%d %H:%M:%S')] $1"
@@ -47,6 +48,7 @@ main() {
     
     VALUE=$(aws ssm get-parameter \
       --region "$REGION" \
+      --profile "$PROFILE" \
       --name "$param" \
       --query 'Parameter.Value' \
       --output text 2>/dev/null || echo "FAILED")
@@ -80,6 +82,7 @@ main() {
   log "Testing bulk parameter fetch..."
   BULK_PARAMS=$(aws ssm get-parameters-by-path \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --path "/happyfamily/$ENVIRONMENT/shared-data/" \
     --recursive \
     --query 'Parameters[].Name' \
@@ -99,6 +102,7 @@ main() {
   # Check Redis endpoint format
   REDIS_ENDPOINT=$(aws ssm get-parameter \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --name "/happyfamily/$ENVIRONMENT/shared-data/redis/endpoint" \
     --query 'Parameter.Value' \
     --output text 2>/dev/null || echo "")
@@ -112,6 +116,7 @@ main() {
   # Check Redis port
   REDIS_PORT=$(aws ssm get-parameter \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --name "/happyfamily/$ENVIRONMENT/shared-data/redis/port" \
     --query 'Parameter.Value' \
     --output text 2>/dev/null || echo "")
@@ -125,6 +130,7 @@ main() {
   # Check TimeStream database name format
   TIMESTREAM_DB=$(aws ssm get-parameter \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --name "/happyfamily/$ENVIRONMENT/shared-data/timestream/database" \
     --query 'Parameter.Value' \
     --output text 2>/dev/null || echo "")
@@ -138,6 +144,7 @@ main() {
   # Check Cognito User Pool ID format
   USER_POOL_ID=$(aws ssm get-parameter \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --name "/happyfamily/$ENVIRONMENT/shared-data/cognito/user-pool-id" \
     --query 'Parameter.Value' \
     --output text 2>/dev/null || echo "")

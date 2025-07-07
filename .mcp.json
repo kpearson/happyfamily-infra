@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "aws-server": {
+      "type": "stdio",
+      "command": "npm",
+      "args": [
+        "--silent",
+        "--prefix",
+        "/Users/kit/Code/aws-mcp",
+        "start"
+      ],
+      "env": {}
+    }
+  }
+}

@@ -1,9 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: 'Shared Infrastructure - VPC, Security Groups, and Common Resources (Future Implementation)'
-
-# NOTE: This template is prepared for future use when migrating existing infrastructure
-# Currently, all services reference existing infrastructure via parameters
-# This template can be used when ready to manage VPC and shared resources via CloudFormation
+Description: 'Shared Infrastructure - ECS cluster with EC2 autoscaling and Application Load Balancer (shared only)'
 
 Parameters:
   Environment:
@@ -12,181 +8,441 @@ Parameters:
     Default: prod
     Description: Deployment environment
   
-  # Future: These will become Outputs instead of Parameters
-  # Currently kept as Parameters for compatibility
+  # ====== EXISTING INFRASTRUCTURE REFERENCES ======
   ExistingVPCId:
-    Type: String
-    Description: Existing VPC ID (will be created by this template in future)
-    Default: vpc-00117ef53e7493b75
+    Type: AWS::EC2::VPC::Id
+    Description: Existing VPC ID where infrastructure will be deployed
   
-  ExistingVPCCidr:
+  ExistingPrivateSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Existing private subnet IDs for ECS instances
+  
+  ExistingPublicSubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Existing public subnet IDs for Application Load Balancer
+  
+  # ====== ECS CONFIGURATION ======
+  InstanceType:
     Type: String
-    Description: CIDR block for the VPC
-    Default: 10.0.0.0/24
+    Default: t3.medium
+    AllowedValues: 
+      - t3.micro       # Free tier eligible
+      - t3.small       # Upgrade option
+      - t3.medium      # Performance option
+    Description: EC2 instance type for ECS cluster (t3.micro is free tier eligible)
+  
+  MinSize:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 10
+    Description: Minimum number of EC2 instances in the Auto Scaling Group
+  
+  MaxSize:
+    Type: Number
+    Default: 3
+    MinValue: 1
+    MaxValue: 10
+    Description: Maximum number of EC2 instances in the Auto Scaling Group
+  
+  DesiredCapacity:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 10
+    Description: Desired number of EC2 instances in the Auto Scaling Group
 
 Conditions:
   IsProduction: !Equals [!Ref Environment, prod]
-  IsStaging: !Equals [!Ref Environment, staging]
 
 Resources:
-  # ====== FUTURE: VPC CREATION ======
-  # Uncomment when ready to migrate existing VPC to CloudFormation management
+
+  # ====== ECS CLUSTER ======
   
-  # HappyFamilyVPC:
-  #   Type: AWS::EC2::VPC
-  #   Properties:
-  #     CidrBlock: !Ref ExistingVPCCidr
-  #     EnableDnsHostnames: true
-  #     EnableDnsSupport: true
-  #     Tags:
-  #       - Key: Name
-  #         Value: !Sub 'happyfamily-vpc-${Environment}'
-  #       - Key: Environment
-  #         Value: !Ref Environment
-  #       - Key: Component
-  #         Value: shared-infrastructure
+  HappyFamilyCluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: HappyFamily
+      ClusterSettings:
+        - Name: containerInsights
+          Value: enabled
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-infrastructure
+        - Key: Name
+          Value: !Sub 'HappyFamily-${Environment}'
+        - Key: ManagedBy
+          Value: cloudformation
+        - Key: CostCenter
+          Value: infrastructure
+        - Key: LastUpdated
+          Value: '2025-01-04'
 
-  # ====== CURRENT: PARAMETER STORE FOR SHARED VALUES ======
+  # ====== EC2 LAUNCH TEMPLATE AND AUTO SCALING ======
   
-  # Store shared infrastructure references for service discovery
-  SharedVPCIdParameter:
-    Type: AWS::SSM::Parameter
+  # IAM Role for ECS EC2 instances
+  ECSInstanceRole:
+    Type: AWS::IAM::Role
     Properties:
-      Name: !Sub '/happyfamily/${Environment}/shared/vpc-id'
-      Type: String
-      Value: !Ref ExistingVPCId
-      Description: VPC ID for all services
-      Tags:
-        Environment: !Ref Environment
-        Component: shared-infrastructure
-        Service: vpc
-
-  SharedEnvironmentParameter:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub '/happyfamily/${Environment}/shared/environment'
-      Type: String
-      Value: !Ref Environment
-      Description: Environment name for all services
-      Tags:
-        Environment: !Ref Environment
-        Component: shared-infrastructure
-
-  SharedRegionParameter:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub '/happyfamily/${Environment}/shared/region'
-      Type: String
-      Value: !Ref AWS::Region
-      Description: AWS Region for all services
-      Tags:
-        Environment: !Ref Environment
-        Component: shared-infrastructure
-
-  # ====== SHARED MONITORING ======
-  
-  # Consolidated cost budget for all services
-  SharedCostBudget:
-    Type: AWS::Budgets::Budget
-    Properties:
-      Budget:
-        BudgetName: !Sub 'happyfamily-all-services-${Environment}'
-        BudgetLimit:
-          Amount: !If [IsProduction, 200, 50]
-          Unit: USD
-        TimeUnit: MONTHLY
-        BudgetType: COST
-        CostFilters:
-          TagKey:
-            - Project
-          TagValue:
-            - happyfamily
-      NotificationsWithSubscribers:
-        - Notification:
-            NotificationType: ACTUAL
-            ComparisonOperator: GREATER_THAN
-            Threshold: 80
-          Subscribers:
-            - SubscriptionType: EMAIL
-              Address: admin@happyfamily.com
-        - Notification:
-            NotificationType: FORECASTED
-            ComparisonOperator: GREATER_THAN
-            Threshold: 100
-          Subscribers:
-            - SubscriptionType: EMAIL
-              Address: admin@happyfamily.com
-
-  # SNS Topic for cross-service alerts
-  SharedAlertsSnsTopic:
-    Type: AWS::SNS::Topic
-    Properties:
-      TopicName: !Sub 'happyfamily-alerts-${Environment}'
-      DisplayName: !Sub 'HappyFamily Infrastructure Alerts (${Environment})'
+      RoleName: !Sub 'HappyFamily-ECSInstanceRole-${Environment}'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonEC2ContainerServiceforEC2Role
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore  # For Systems Manager
       Tags:
         - Key: Environment
           Value: !Ref Environment
         - Key: Component
           Value: shared-infrastructure
         - Key: Service
-          Value: monitoring
+          Value: ecs-instance
 
-  SharedAlertsEmailSubscription:
-    Type: AWS::SNS::Subscription
+  # Instance Profile for ECS EC2 instances
+  ECSInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
     Properties:
-      Protocol: email
-      TopicArn: !Ref SharedAlertsSnsTopic
-      Endpoint: admin@happyfamily.com
+      Roles:
+        - !Ref ECSInstanceRole
+      InstanceProfileName: !Sub 'HappyFamily-ECSInstanceProfile-${Environment}'
 
-  # Parameter for other services to find the SNS topic
-  SharedAlertsSnsTopicParameter:
-    Type: AWS::SSM::Parameter
+  # Security Group for ECS instances
+  ECSInstanceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
     Properties:
-      Name: !Sub '/happyfamily/${Environment}/shared/alerts/sns-topic-arn'
-      Type: String
-      Value: !Ref SharedAlertsSnsTopic
-      Description: SNS Topic ARN for cross-service alerts
+      GroupName: !Sub 'HappyFamily-ECSInstanceSG-${Environment}'
+      GroupDescription: Security group for ECS EC2 instances
+      VpcId: !Ref ExistingVPCId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 32768
+          ToPort: 65535
+          SourceSecurityGroupId: !Ref ALBSecurityGroup
+          Description: Allow ALB to access dynamic ports on ECS instances
+        - IpProtocol: tcp
+          FromPort: 22
+          ToPort: 22
+          CidrIp: 10.0.0.0/8
+          Description: SSH access from VPC (for debugging)
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+          Description: Allow all outbound traffic
       Tags:
-        Environment: !Ref Environment
-        Component: shared-infrastructure
-        Service: monitoring
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-infrastructure
+        - Key: Name
+          Value: !Sub 'ECS-instance-sg-${Environment}'
+        - Key: Service
+          Value: ecs-instance
+
+  # Launch Template for ECS instances
+  ECSLaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateName: !Sub 'HappyFamily-ECS-${Environment}'
+      LaunchTemplateData:
+        ImageId: ami-0825123e9cae44d2a  # ECS-optimized AMI for us-west-2
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile:
+          Arn: !GetAtt ECSInstanceProfile.Arn
+        SecurityGroupIds:
+          - !Ref ECSInstanceSecurityGroup
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            echo ECS_CLUSTER=HappyFamily >> /etc/ecs/ecs.config
+            echo ECS_ENABLE_CONTAINER_METADATA=true >> /etc/ecs/ecs.config
+            yum update -y
+            yum install -y amazon-ssm-agent
+            systemctl enable amazon-ssm-agent
+            systemctl start amazon-ssm-agent
+        TagSpecifications:
+          - ResourceType: instance
+            Tags:
+              - Key: Name
+                Value: !Sub 'HappyFamily-ECS-${Environment}'
+              - Key: Environment
+                Value: !Ref Environment
+              - Key: Component
+                Value: shared-infrastructure
+              - Key: Service
+                Value: ecs-instance
+              - Key: ManagedBy
+                Value: cloudformation
+
+  # Auto Scaling Group for ECS instances (without target groups initially)
+  ECSAutoScalingGroup:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      AutoScalingGroupName: !Sub 'HappyFamily-ECS-ASG-${Environment}'
+      VPCZoneIdentifier: !Ref ExistingPrivateSubnetIds
+      LaunchTemplate:
+        LaunchTemplateId: !Ref ECSLaunchTemplate
+        Version: !GetAtt ECSLaunchTemplate.LatestVersionNumber
+      MinSize: !Ref MinSize
+      MaxSize: !Ref MaxSize
+      DesiredCapacity: !Ref DesiredCapacity
+      HealthCheckType: EC2  # Start with EC2 health checks, services will add ELB
+      HealthCheckGracePeriod: 300
+      Tags:
+        - Key: Name
+          Value: !Sub 'HappyFamily-ECS-${Environment}'
+          PropagateAtLaunch: true
+        - Key: Environment
+          Value: !Ref Environment
+          PropagateAtLaunch: true
+        - Key: Component
+          Value: shared-infrastructure
+          PropagateAtLaunch: true
+        - Key: Service
+          Value: ecs-instance
+          PropagateAtLaunch: true
+    UpdatePolicy:
+      AutoScalingRollingUpdate:
+        MinInstancesInService: 1
+        MaxBatchSize: 1
+        PauseTime: PT15M
+        WaitOnResourceSignals: false
+
+  # ====== APPLICATION LOAD BALANCER ======
+  
+  # Security Group for ALB
+  ALBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: !Sub 'HappyFamily-ALB-SG-${Environment}'
+      GroupDescription: Security group for Application Load Balancer
+      VpcId: !Ref ExistingVPCId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+          Description: HTTP access from internet
+        - IpProtocol: tcp
+          FromPort: 443
+          ToPort: 443
+          CidrIp: 0.0.0.0/0
+          Description: HTTPS access from internet
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+          Description: Allow all outbound traffic
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-infrastructure
+        - Key: Name
+          Value: !Sub 'ALB-sg-${Environment}'
+        - Key: Service
+          Value: application-load-balancer
+
+  # Application Load Balancer
+  ApplicationLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub 'HappyFamily-ALB-${Environment}'
+      Type: application
+      Scheme: internet-facing
+      SecurityGroups:
+        - !Ref ALBSecurityGroup
+      Subnets: !Ref ExistingPublicSubnetIds
+      IpAddressType: ipv4
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-infrastructure
+        - Key: Name
+          Value: !Sub 'HappyFamily-ALB-${Environment}'
+        - Key: Service
+          Value: application-load-balancer
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Default HTTP Listener (returns 404 for unmatched requests)
+  HTTPListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref ApplicationLoadBalancer
+      Port: 80
+      Protocol: HTTP
+      DefaultActions:
+        - Type: fixed-response
+          FixedResponseConfig:
+            StatusCode: 404
+            ContentType: text/plain
+            MessageBody: 'Service not found'
+
+  # Default HTTPS Listener (returns 404 for unmatched requests)
+  # Note: Uses HTTP for now until SSL certificate is configured
+  HTTPSListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref ApplicationLoadBalancer
+      Port: 443
+      Protocol: HTTP  # Will be HTTPS once SSL certificate is configured
+      DefaultActions:
+        - Type: fixed-response
+          FixedResponseConfig:
+            StatusCode: 404
+            ContentType: text/plain
+            MessageBody: 'Service not found'
+
+  # ====== SERVICE DISCOVERY ======
+  
+  # Private DNS namespace for internal service discovery
+  ServiceDiscoveryNamespace:
+    Type: AWS::ServiceDiscovery::PrivateDnsNamespace
+    Properties:
+      Name: !Sub '${Environment}.happyfamily.local'
+      Description: !Sub 'Private DNS namespace for ${Environment} environment internal service discovery'
+      Vpc: !Ref ExistingVPCId
+      Properties:
+        DnsProperties:
+          SOA:
+            TTL: 60
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-infrastructure
+        - Key: Name
+          Value: !Sub 'ServiceDiscovery-${Environment}'
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # ====== CLOUDWATCH MONITORING ======
+  
+  # ECS Cluster Utilization Alarm
+  ECSCPUUtilizationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'ECS-CPU-High-${Environment}'
+      AlarmDescription: ECS cluster CPU utilization is high
+      MetricName: CPUUtilization
+      Namespace: AWS/ECS
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref HappyFamilyCluster
+
+  # ECS Memory Utilization Alarm
+  ECSMemoryUtilizationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub 'ECS-Memory-High-${Environment}'
+      AlarmDescription: ECS cluster memory utilization is high
+      MetricName: MemoryUtilization
+      Namespace: AWS/ECS
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 80
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: ClusterName
+          Value: !Ref HappyFamilyCluster
+
+# ====== OUTPUTS ======
 
 Outputs:
-  # VPC Information
-  VPCId:
-    Description: VPC ID for all services
-    Value: !Ref ExistingVPCId
+  # ECS Cluster Outputs
+  ClusterName:
+    Description: Name of the ECS cluster
+    Value: !Ref HappyFamilyCluster
     Export:
-      Name: !Sub '${AWS::StackName}-vpc-id'
+      Name: !Sub '${AWS::StackName}-cluster-name'
 
-  # Monitoring Resources
-  SharedAlertsSnsTopic:
-    Description: SNS Topic for cross-service alerts
-    Value: !Ref SharedAlertsSnsTopic
+  ClusterArn:
+    Description: ARN of the ECS cluster
+    Value: !GetAtt HappyFamilyCluster.Arn
     Export:
-      Name: !Sub '${AWS::StackName}-alerts-topic'
+      Name: !Sub '${AWS::StackName}-cluster-arn'
 
-  # Budget Information
-  SharedBudgetName:
-    Description: Name of the shared cost budget
-    Value: !Sub 'happyfamily-all-services-${Environment}'
+  # Load Balancer Outputs
+  LoadBalancerArn:
+    Description: ARN of the Application Load Balancer
+    Value: !Ref ApplicationLoadBalancer
     Export:
-      Name: !Sub '${AWS::StackName}-budget-name'
+      Name: !Sub '${AWS::StackName}-alb-arn'
 
-  # Parameter Store Paths
-  ParameterStorePaths:
-    Description: Parameter Store paths for shared infrastructure discovery
-    Value: !Sub |
-      VPC ID: /happyfamily/${Environment}/shared/vpc-id
-      Environment: /happyfamily/${Environment}/shared/environment
-      Region: /happyfamily/${Environment}/shared/region
-      Alerts Topic: /happyfamily/${Environment}/shared/alerts/sns-topic-arn
+  LoadBalancerDNS:
+    Description: DNS name of the Application Load Balancer
+    Value: !GetAtt ApplicationLoadBalancer.DNSName
     Export:
-      Name: !Sub '${AWS::StackName}-parameter-paths'
+      Name: !Sub '${AWS::StackName}-alb-dns'
 
-  # Migration Information
-  MigrationStatus:
-    Description: Current migration status of shared infrastructure
-    Value: "PARAMETERS_ONLY - VPC and network resources still managed externally"
+  LoadBalancerZoneId:
+    Description: Hosted zone ID of the Application Load Balancer
+    Value: !GetAtt ApplicationLoadBalancer.CanonicalHostedZoneID
     Export:
-      Name: !Sub '${AWS::StackName}-migration-status'
+      Name: !Sub '${AWS::StackName}-alb-zone-id'
+
+  # Listener ARNs for services to attach rules
+  HTTPListenerArn:
+    Description: ARN of the HTTP listener
+    Value: !Ref HTTPListener
+    Export:
+      Name: !Sub '${AWS::StackName}-http-listener-arn'
+
+  HTTPSListenerArn:
+    Description: ARN of the HTTPS listener
+    Value: !Ref HTTPSListener
+    Export:
+      Name: !Sub '${AWS::StackName}-https-listener-arn'
+
+  # Security Group Outputs
+  ECSInstanceSecurityGroupId:
+    Description: Security group ID for ECS instances
+    Value: !Ref ECSInstanceSecurityGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-ecs-instance-sg'
+
+  ALBSecurityGroupId:
+    Description: Security group ID for Application Load Balancer
+    Value: !Ref ALBSecurityGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-alb-sg'
+
+  # Service Discovery Outputs
+  ServiceDiscoveryNamespaceId:
+    Description: ID of the service discovery namespace
+    Value: !Ref ServiceDiscoveryNamespace
+    Export:
+      Name: !Sub '${AWS::StackName}-namespace-id'
+
+  ServiceDiscoveryNamespaceName:
+    Description: Name of the service discovery namespace
+    Value: !Sub '${Environment}.happyfamily.local'
+    Export:
+      Name: !Sub '${AWS::StackName}-namespace-name'
+
+  # Auto Scaling Group Output
+  AutoScalingGroupName:
+    Description: Name of the ECS Auto Scaling Group
+    Value: !Ref ECSAutoScalingGroup
+    Export:
+      Name: !Sub '${AWS::StackName}-asg-name'
+
+  # IAM Role Outputs
+  ECSInstanceRoleArn:
+    Description: ARN of the ECS instance IAM role
+    Value: !GetAtt ECSInstanceRole.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-ecs-instance-role-arn'

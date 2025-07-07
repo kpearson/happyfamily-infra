@@ -1,0 +1,117 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Import existing CloudFront distribution E2OQJHK7C3ODXF into CloudFormation management'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, staging, prod]
+    Description: Environment name
+
+Resources:
+  # Import existing CloudFront Distribution E2OQJHK7C3ODXF
+  AppCloudFrontDistribution:
+    Type: AWS::CloudFront::Distribution
+    DeletionPolicy: Retain
+    Properties:
+      DistributionConfig:
+        Aliases:
+          - app.steadyvoice.ai
+        
+        # Current origins - ALB and S3
+        Origins:
+          # ALB origin (currently updated to new ALB)
+          - Id: HappyFamily-ALB-prod
+            DomainName: HappyFamily-ALB-prod-690728992.us-west-2.elb.amazonaws.com
+            CustomOriginConfig:
+              HTTPPort: 80
+              HTTPSPort: 443
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols:
+                - TLSv1.2
+              OriginReadTimeout: 30
+              OriginKeepaliveTimeout: 5
+            ConnectionAttempts: 3
+            ConnectionTimeout: 10
+            OriginShield:
+              Enabled: false
+          
+          # S3 origin for static content
+          - Id: steadyvoice.ai/content
+            DomainName: steadyvoice.ai.s3.us-west-2.amazonaws.com
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+            ConnectionAttempts: 3
+            ConnectionTimeout: 10
+            OriginShield:
+              Enabled: false
+            OriginAccessControlId: E1D3EQT1IOKAIM
+
+        # Default cache behavior (routes to ALB)
+        DefaultCacheBehavior:
+          TargetOriginId: HappyFamily-ALB-prod
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: "1a1fd54a-0f8e-44dc-a823-5ca7f02e4932"
+          OriginRequestPolicyId: "216adef6-5c7f-47e4-b989-5492eafa07d3"
+          AllowedMethods:
+            - HEAD
+            - DELETE
+            - POST
+            - GET
+            - OPTIONS
+            - PUT
+            - PATCH
+          CachedMethods:
+            - HEAD
+            - GET
+          Compress: true
+          TrustedSigners:
+            Enabled: false
+          TrustedKeyGroups:
+            Enabled: false
+
+        # Distribution settings
+        Comment: ""
+        Enabled: true
+        HttpVersion: http2
+        IPV6Enabled: true
+        PriceClass: PriceClass_All
+
+        # SSL/TLS configuration
+        ViewerCertificate:
+          AcmCertificateArn: arn:aws:acm:us-east-1:209479305950:certificate/ce162428-dc0b-4af9-96c4-f8e33b63fede
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+
+        # WAF integration
+        WebACLId: arn:aws:wafv2:us-east-1:209479305950:global/webacl/CreatedByCloudFront-1cc5d652-7ea6-4da3-a158-c1bacdde0b97/1b27743a-90e4-46ed-8965-93299f7eea6a
+
+        # Geo restrictions
+        Restrictions:
+          GeoRestriction:
+            RestrictionType: none
+
+        # Logging disabled
+        Logging:
+          Bucket: ""
+          IncludeCookies: false
+          Prefix: ""
+
+        # No error pages
+        CustomErrorResponses: []
+
+        # No default root object
+        DefaultRootObject: ""
+
+Outputs:
+  CloudFrontDistributionId:
+    Description: CloudFront Distribution ID
+    Value: !Ref AppCloudFrontDistribution
+    Export:
+      Name: !Sub "${AWS::StackName}-DistributionId"
+
+  CloudFrontDistributionDomainName:
+    Description: CloudFront Distribution Domain Name
+    Value: !GetAtt AppCloudFrontDistribution.DomainName
+    Export:
+      Name: !Sub "${AWS::StackName}-DistributionDomainName"

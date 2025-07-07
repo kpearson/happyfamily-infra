@@ -1,0 +1,178 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'CloudFront distribution for HappyFamily application with SSL and WAF'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: prod
+    AllowedValues: [dev, staging, prod]
+    Description: Environment name
+
+  SharedInfrastructureStackName:
+    Type: String
+    Default: shared-infrastructure-prod
+    Description: Name of the shared infrastructure stack to import ALB from
+
+  DomainName:
+    Type: String
+    Default: app.steadyvoice.ai
+    Description: Domain name for the CloudFront distribution
+
+  SSLCertificateArn:
+    Type: String
+    Default: arn:aws:acm:us-east-1:209479305950:certificate/ce162428-dc0b-4af9-96c4-f8e33b63fede
+    Description: ACM certificate ARN for SSL (must be in us-east-1 for CloudFront)
+
+  S3BucketDomain:
+    Type: String
+    Default: steadyvoice.ai.s3.us-west-2.amazonaws.com
+    Description: S3 bucket domain for static content
+
+  S3OriginAccessControlId:
+    Type: String
+    Default: E1D3EQT1IOKAIM
+    Description: Origin Access Control ID for S3 bucket
+
+  WAFWebAclArn:
+    Type: String
+    Default: arn:aws:wafv2:us-east-1:209479305950:global/webacl/CreatedByCloudFront-1cc5d652-7ea6-4da3-a158-c1bacdde0b97/1b27743a-90e4-46ed-8965-93299f7eea6a
+    Description: WAF Web ACL ARN for CloudFront protection
+
+Resources:
+  # CloudFront Distribution
+  AppCloudFrontDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Aliases:
+          - !Ref DomainName
+        
+        # Origins - ALB and S3
+        Origins:
+          # Primary ALB origin for web application
+          - Id: !Sub "HappyFamily-ALB-${Environment}"
+            DomainName:
+              Fn::ImportValue: !Sub "${SharedInfrastructureStackName}-LoadBalancerDNS"
+            CustomOriginConfig:
+              HTTPPort: 80
+              HTTPSPort: 443
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols:
+                - TLSv1.2
+              OriginReadTimeout: 30
+              OriginKeepaliveTimeout: 5
+            ConnectionAttempts: 3
+            ConnectionTimeout: 10
+            OriginShield:
+              Enabled: false
+          
+          # S3 origin for static content
+          - Id: !Sub "steadyvoice-content-${Environment}"
+            DomainName: !Ref S3BucketDomain
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+            ConnectionAttempts: 3
+            ConnectionTimeout: 10
+            OriginShield:
+              Enabled: false
+            OriginAccessControlId: !Ref S3OriginAccessControlId
+
+        # Default cache behavior (routes to ALB)
+        DefaultCacheBehavior:
+          TargetOriginId: !Sub "HappyFamily-ALB-${Environment}"
+          ViewerProtocolPolicy: redirect-to-https
+          CachePolicyId: "1a1fd54a-0f8e-44dc-a823-5ca7f02e4932"  # Managed-CachingOptimizedForUncompressedObjects
+          OriginRequestPolicyId: "216adef6-5c7f-47e4-b989-5492eafa07d3"  # Managed-AllViewerExceptHostHeader
+          AllowedMethods:
+            - HEAD
+            - DELETE
+            - POST
+            - GET
+            - OPTIONS
+            - PUT
+            - PATCH
+          CachedMethods:
+            - HEAD
+            - GET
+          Compress: true
+          TrustedSigners:
+            Enabled: false
+          TrustedKeyGroups:
+            Enabled: false
+
+        # Additional cache behaviors can be added here if needed
+        # CacheBehaviors: []
+
+        # Distribution settings
+        Comment: !Sub "CloudFront distribution for HappyFamily ${Environment} environment"
+        Enabled: true
+        HttpVersion: http2
+        IPV6Enabled: true
+        PriceClass: PriceClass_All
+
+        # SSL/TLS configuration
+        ViewerCertificate:
+          AcmCertificateArn: !Ref SSLCertificateArn
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+
+        # WAF integration
+        WebACLId: !Ref WAFWebAclArn
+
+        # Geo restrictions (none currently)
+        Restrictions:
+          GeoRestriction:
+            RestrictionType: none
+
+        # Logging (disabled by default)
+        Logging:
+          Bucket: ""
+          IncludeCookies: false
+          Prefix: ""
+
+        # Error pages (none currently)
+        CustomErrorResponses: []
+
+        # Default root object (none - let ALB handle)
+        DefaultRootObject: ""
+
+      Tags:
+        - Key: Name
+          Value: !Sub "HappyFamily-CloudFront-${Environment}"
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: HappyFamily
+        - Key: ManagedBy
+          Value: CloudFormation
+
+Outputs:
+  CloudFrontDistributionId:
+    Description: CloudFront Distribution ID
+    Value: !Ref AppCloudFrontDistribution
+    Export:
+      Name: !Sub "${AWS::StackName}-DistributionId"
+
+  CloudFrontDistributionDomainName:
+    Description: CloudFront Distribution Domain Name
+    Value: !GetAtt AppCloudFrontDistribution.DomainName
+    Export:
+      Name: !Sub "${AWS::StackName}-DistributionDomainName"
+
+  CloudFrontDistributionArn:
+    Description: CloudFront Distribution ARN
+    Value: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${AppCloudFrontDistribution}"
+    Export:
+      Name: !Sub "${AWS::StackName}-DistributionArn"
+
+  AppDomainName:
+    Description: Application domain name
+    Value: !Ref DomainName
+    Export:
+      Name: !Sub "${AWS::StackName}-AppDomainName"
+
+  AppURL:
+    Description: Application URL
+    Value: !Sub "https://${DomainName}"
+    Export:
+      Name: !Sub "${AWS::StackName}-AppURL"

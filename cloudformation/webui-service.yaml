@@ -1,0 +1,441 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: "WebUI Service - ECS service with task definition and ALB integration"
+
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues: [staging, prod]
+    Default: prod
+    Description: Deployment environment
+
+  # ====== SERVICE CONFIGURATION ======
+  ServiceName:
+    Type: String
+    Default: WebUI
+    Description: Name of the ECS service
+
+  ContainerImage:
+    Type: String
+    Default: 209479305950.dkr.ecr.us-west-2.amazonaws.com/familybridgeai/openwebui:61c7b0edd8d6c319895df246d9610c0498532bf0
+    Description: Container image URI from ECR
+
+  TaskCpu:
+    Type: Number
+    Default: 512
+    AllowedValues: [256, 512, 1024, 2048, 4096]
+    Description: CPU units for the task (1024 = 1 vCPU)
+
+  TaskMemory:
+    Type: Number
+    Default: 768
+    AllowedValues: [512, 768, 1024, 2048, 4096, 8192]
+    Description: Memory (MB) for the task
+
+  DesiredCount:
+    Type: Number
+    Default: 1
+    MinValue: 0
+    MaxValue: 10
+    Description: Desired number of tasks to run
+
+  ContainerPort:
+    Type: Number
+    Default: 8080
+    Description: Port on which the container listens
+
+  # ====== LOAD BALANCER CONFIGURATION ======
+  HealthCheckPath:
+    Type: String
+    Default: /health
+    Description: Health check path for the target group
+
+  Priority:
+    Type: Number
+    Default: 100
+    MinValue: 1
+    MaxValue: 50000
+    Description: Listener rule priority (lower numbers = higher priority)
+
+Resources:
+  # ====== IAM ROLES ======
+
+  # Task execution role for ECS
+  WebUITaskExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ServiceName}-TaskExecutionRole-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: SSMParameterAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameters
+                  - ssm:GetParameter
+                  - ssm:GetParametersByPath
+                Resource:
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/*"
+      Tags:
+        - Key: Name
+          Value: !Sub "${ServiceName}-TaskExecutionRole-${Environment}"
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # Task role for application runtime permissions
+  WebUITaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${ServiceName}-TaskRole-${Environment}"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: S3Access
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                  - s3:ListBucket
+                Resource:
+                  - !Sub "arn:aws:s3:::happyfamily-${Environment}-*"
+                  - !Sub "arn:aws:s3:::happyfamily-${Environment}-*/*"
+        - PolicyName: RedisAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - elasticache:DescribeCacheClusters
+                  - elasticache:DescribeReplicationGroups
+                Resource: "*"
+      Tags:
+        - Key: Name
+          Value: !Sub "${ServiceName}-TaskRole-${Environment}"
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # ====== TARGET GROUP ======
+
+  WebUITargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub "${ServiceName}-TG-${Environment}"
+      Port: !Ref ContainerPort
+      Protocol: HTTP
+      VpcId: vpc-00117ef53e7493b75
+      TargetType: instance
+      HealthCheckEnabled: true
+      HealthCheckPath: !Ref HealthCheckPath
+      HealthCheckProtocol: HTTP
+      HealthCheckIntervalSeconds: 15
+      HealthCheckTimeoutSeconds: 10
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 10
+      TargetGroupAttributes:
+        - Key: deregistration_delay.timeout_seconds
+          Value: "60"
+        - Key: stickiness.enabled
+          Value: "false"
+      Tags:
+        - Key: Name
+          Value: !Sub "${ServiceName}-TG-${Environment}"
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+        - Key: LastUpdated
+          Value: "2025-01-06"
+
+  # ====== LISTENER RULES ======
+
+  # HTTP listener rule for WebUI
+  WebUIHTTPListenerRule:
+    Type: AWS::ElasticLoadBalancingV2::ListenerRule
+    Properties:
+      ListenerArn:
+        Fn::ImportValue: !Sub "shared-infrastructure-${Environment}-http-listener-arn"
+      Priority: !Ref Priority
+      Conditions:
+        - Field: path-pattern
+          Values:
+            - "/*"
+      Actions:
+        - Type: forward
+          TargetGroupArn: !Ref WebUITargetGroup
+
+  # ====== TASK DEFINITION ======
+
+  WebUITaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Family: !Sub "${ServiceName}-TaskDefinition-${Environment}"
+      NetworkMode: bridge
+      RequiresCompatibilities:
+        - EC2
+      Cpu: !Ref TaskCpu
+      Memory: !Ref TaskMemory
+      ExecutionRoleArn: !Ref WebUITaskExecutionRole
+      TaskRoleArn: !Ref WebUITaskRole
+      ContainerDefinitions:
+        - Name: !Sub "${ServiceName}-container"
+          Image: !Ref ContainerImage
+          Essential: true
+          Cpu: !Ref TaskCpu
+          Memory: !Ref TaskMemory
+          PortMappings:
+            - ContainerPort: !Ref ContainerPort
+              HostPort: 0
+              Protocol: tcp
+          Environment:
+            - Name: AWS_DEFAULT_REGION
+              Value: !Ref AWS::Region
+            - Name: ENVIRONMENT
+              Value: !Ref Environment
+            # Import environment variables from shared data stack
+            - Name: REDIS_ENDPOINT
+              Value:
+                Fn::ImportValue: !Sub "shared-data-${Environment}-redis-endpoint"
+            - Name: REDIS_PORT
+              Value:
+                Fn::ImportValue: !Sub "shared-data-${Environment}-redis-port"
+            - Name: REDIS_URL
+              Value: !Sub 
+                - "redis://${RedisEndpoint}:${RedisPort}/0"
+                - RedisEndpoint: !ImportValue 
+                    Fn::Sub: "shared-data-${Environment}-redis-endpoint"
+                  RedisPort: !ImportValue 
+                    Fn::Sub: "shared-data-${Environment}-redis-port"
+            # Bedrock Gateway API endpoint
+            - Name: OPENAI_API_BASE_URL
+              Value: !Sub
+                - "${ServiceDiscoveryUrl}/api/v1"
+                - ServiceDiscoveryUrl:
+                    Fn::ImportValue: !Sub "bedrock-gateway-service-${Environment}-service-discovery-url"
+          Secrets:
+            # Database configuration
+            - Name: DATABASE_URL
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/database-url"
+
+            # OAuth/Cognito configuration
+            - Name: COGNITO_CLIENT_ID
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/cognito-client-id"
+            - Name: COGNITO_CLIENT_SECRET
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/cognito-client-secret"
+            - Name: COGNITO_DOMAIN
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/cognito-domain"
+            - Name: OPENID_PROVIDER_URL
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/openid-provider-url"
+
+            # Application configuration
+            - Name: WEBUI_NAME
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/webui-name"
+            - Name: WEBUI_URL
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/webui-url"
+            - Name: DEFAULT_USER_ROLE
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/default-user-role"
+
+            # Storage configuration
+            - Name: STORAGE_PROVIDER
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/storage-provider"
+            - Name: AWS_S3_BUCKET_NAME
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/aws-s3-bucket-name"
+            - Name: AWS_S3_REGION
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/aws-s3-region"
+
+            # Stripe configuration (required for application startup)
+            - Name: STRIPE_API_KEY
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/stripe-api-key"
+            - Name: STRIPE_PUBLISHABLE_KEY
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/stripe-publishable-key"
+            - Name: STRIPE_WEBHOOK_SECRET
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/stripe-webhook-secret"
+            - Name: STRIPE_PRODUCT_ID
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/stripe-product-id"
+
+            # Additional missing configuration from working Fargate setup
+            - Name: ENABLE_OAUTH_SIGNUP
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/enable-oauth-signup"
+            - Name: ENABLE_OAUTH_ROLE_MANAGEMENT
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/enable-oauth-role-management"
+            - Name: ENABLE_OAUTH_GROUP_MANAGEMENT
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/enable-oauth-group-management"
+            - Name: OAUTH_MERGE_ACCOUNTS_BY_EMAIL
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/oauth-merge-accounts-by-email"
+            - Name: OAUTH_PROVIDER_NAME
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/oauth-provider-name"
+            - Name: OAUTH_SCOPES
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/oauth-scopes"
+            - Name: USER_PERMISSIONS_WORKSPACE_KNOWLEDGE_ACCESS
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/user-permissions-workspace-knowledge-access"
+            - Name: ENABLE_FILE_UPLOAD
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/enable-file-upload"
+            - Name: SUBSCRIPTION_GRACE_PERIOD_HOURS
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/subscription-grace-period-hours"
+            - Name: RAG_EMBEDDING_ENGINE
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/rag-embedding-engine"
+            - Name: RAG_EMBEDDING_MODEL
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/rag-embedding-model"
+            - Name: VECTOR_DB
+
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/vector-db"
+            - Name: CONTENT_PROVIDER
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/content-provider"
+            - Name: ENABLE_COMMUNITY_SHARING
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/enable-community-sharing"
+            - Name: NOTION_API_KEY
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/notion-api-key"
+            - Name: NOTION_ONBOARDING_PAGE_ID
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/notion-onboarding-page-id"
+            - Name: OPENAI_API_KEY
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/openai-api-key"
+            - Name: RESET_CONFIG_ON_START
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/reset-config-on-start"
+            - Name: ENABLE_RAG_HYBRID_SEARCH
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/enable-rag-hybrid-search"
+            - Name: ENABLE_RAG_WEB_LOADER_SSL_VERIFICATION
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/enable-rag-web-loader-ssl-verification"
+            - Name: CHUNK_SIZE
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/chunk-size"
+            - Name: CHUNK_OVERLAP
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/chunk-overlap"
+
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref WebUILogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: ecs
+              awslogs-create-group: "true"
+
+          HealthCheck:
+            Command:
+              - CMD-SHELL
+              - !Sub "curl -f http://localhost:${ContainerPort}/health || exit 1"
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 60
+
+      Tags:
+        - Key: Name
+          Value: !Sub "${ServiceName}-TaskDefinition-${Environment}"
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # ====== CLOUDWATCH LOGS ======
+
+  WebUILogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ecs/${ServiceName}-${Environment}"
+      RetentionInDays: 7
+      Tags:
+        - Key: Name
+          Value: !Sub "${ServiceName}-LogGroup-${Environment}"
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+  # ====== ECS SERVICE ======
+
+  WebUIService:
+    Type: AWS::ECS::Service
+    DependsOn:
+      - WebUIHTTPListenerRule
+    Properties:
+      ServiceName: !Sub "${ServiceName}-${Environment}"
+      Cluster:
+        Fn::ImportValue: !Sub "shared-infrastructure-${Environment}-cluster-arn"
+      TaskDefinition: !Ref WebUITaskDefinition
+      LaunchType: EC2
+      DesiredCount: !Ref DesiredCount
+      HealthCheckGracePeriodSeconds: 30
+      LoadBalancers:
+        - TargetGroupArn: !Ref WebUITargetGroup
+          ContainerName: !Sub "${ServiceName}-container"
+          ContainerPort: !Ref ContainerPort
+      PlacementConstraints: []
+      DeploymentConfiguration:
+        MaximumPercent: 200
+        MinimumHealthyPercent: 50
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      EnableExecuteCommand: true
+      Tags:
+        - Key: Name
+          Value: !Sub "${ServiceName}-Service-${Environment}"
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Service
+          Value: !Ref ServiceName
+        - Key: ManagedBy
+          Value: cloudformation
+
+Outputs:
+  ServiceArn:
+    Description: ARN of the ECS service
+    Value: !Ref WebUIService
+    Export:
+      Name: !Sub "${AWS::StackName}-service-arn"
+
+  ServiceName:
+    Description: Name of the ECS service
+    Value: !Ref WebUIService
+    Export:
+      Name: !Sub "${AWS::StackName}-service-name"
+
+  TargetGroupArn:
+    Description: ARN of the target group
+    Value: !Ref WebUITargetGroup
+    Export:
+      Name: !Sub "${AWS::StackName}-target-group-arn"
+
+  TaskDefinitionArn:
+    Description: ARN of the task definition
+    Value: !Ref WebUITaskDefinition
+    Export:
+      Name: !Sub "${AWS::StackName}-task-definition-arn"
+
+  LogGroupName:
+    Description: Name of the CloudWatch log group
+    Value: !Ref WebUILogGroup
+    Export:
+      Name: !Sub "${AWS::StackName}-log-group-name"

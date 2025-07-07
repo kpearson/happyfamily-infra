@@ -4,9 +4,17 @@
 
 This repository contains the simplified infrastructure for implementing per-user Bedrock usage limits using Redis counters and backend integration.
 
+**Layered Architecture**
+
+  shared-infrastructure.yaml      # VPC, ECS cluster, load balancers
+  shared-data-infrastructure.yaml # Redis, RDS, data services
+  webui-service.yaml              # WebUI task def, SG, IAM, SSM params
+  bedrock-gateway-service.yaml    # Bedrock task def, SG, IAM, SSM params
+
 ## Architecture
 
 The simplified approach eliminates complex TimeStream tracking in favor of:
+
 - **Redis-based usage counters** for real-time limit enforcement
 - **Backend service integration** with existing Cognito authentication
 - **Eventual consistency** with user-friendly soft limits
@@ -21,6 +29,7 @@ The simplified approach eliminates complex TimeStream tracking in favor of:
 ## Quick Start
 
 1. **Deploy Redis Infrastructure**:
+
    ```bash
    aws cloudformation deploy \
      --template-file cloudformation/shared-data-infrastructure.yaml \
@@ -62,12 +71,14 @@ happyfamily-infra/
 ## Infrastructure Components
 
 ### Current: Redis Usage Tracking
+
 - **Redis ElastiCache**: Per-user usage counters with auto-expiration
 - **VPC Integration**: Deployed in existing private subnets
 - **Parameter Store**: Service discovery and configuration
 - **IAM Roles**: ECS task permissions for Redis access
 
 ### Integration Strategy
+
 - **Minimal Integration**: References existing infrastructure without importing
 - **Low Risk**: No disruption to existing services
 - **Backend-Only**: All logic in existing ECS services
@@ -89,11 +100,13 @@ happyfamily-infra/
 ## Environment Configuration
 
 ### Development
+
 - Redis: Single node, `cache.t3.micro`
 - Cost: ~$5/month
 - Usage limits: Conservative defaults
 
 ### Production  
+
 - Redis: Single node, `cache.t3.micro` (free tier eligible)
 - Cost: ~$10/month
 - Usage limits: Tiered (free/premium/enterprise)
@@ -107,6 +120,7 @@ The infrastructure integrates with existing ECS services:
 - **Parameter Store**: Configuration and service discovery
 
 ### Backend Integration Steps
+
 1. Add Redis client to existing backend
 2. Implement usage tracking in Bedrock call handler
 3. Configure tier limits from Parameter Store
@@ -115,6 +129,7 @@ The infrastructure integrates with existing ECS services:
 ## Team Collaboration
 
 Multiple teams across different codebases can use this infrastructure:
+
 - Simple Redis key structure for usage tracking
 - Service-specific configuration via Parameter Store
 - Shared monitoring with per-service metrics
@@ -123,6 +138,7 @@ Multiple teams across different codebases can use this infrastructure:
 ## Support
 
 For deployment issues or infrastructure questions, see:
+
 - CloudFormation stack events in AWS Console
 - CloudWatch logs for Redis performance
 - Infrastructure survey data in `existing-infrastructure/raw-data/`

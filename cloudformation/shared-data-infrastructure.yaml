@@ -58,6 +58,14 @@ Parameters:
       - cache.r6g.large      # Performance option
     Description: ElastiCache node type (t3.micro is free tier eligible)
   
+  # Database Configuration
+  DatabasePassword:
+    Type: String
+    NoEcho: true
+    Description: Master password for RDS PostgreSQL database (for import operation)
+    MinLength: 8
+    MaxLength: 128
+    ConstraintDescription: Must be 8-128 characters
 
 Conditions:
   IsProduction: !Equals [!Ref Environment, prod]
@@ -135,7 +143,7 @@ Resources:
       TransitEncryptionEnabled: false # Simplifies access, private network
       SnapshotRetentionLimit: 1  # Minimal snapshots for cost savings
       SnapshotWindow: "03:00-05:00"
-      MaintenanceWindow: "sun:05:00-sun:06:00"
+      PreferredMaintenanceWindow: "sun:05:00-sun:06:00"
       Tags:
         - Key: Environment
           Value: !Ref Environment
@@ -150,41 +158,66 @@ Resources:
         - Key: CostCenter
           Value: infrastructure
 
+  # ====== RDS POSTGRESQL DATABASE ======
+
+  # RDS DB Subnet Group (import existing)
+  WebUIDBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    DeletionPolicy: Retain
+    Properties:
+      DBSubnetGroupName: open-webui-applicaiton-subnet-group
+      DBSubnetGroupDescription: Subnet group for WebUI PostgreSQL database
+      SubnetIds: !Ref ExistingPrivateSubnetIds
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-data
+        - Key: Name
+          Value: !Sub 'webui-db-subnet-group-${Environment}'
+        - Key: Service
+          Value: postgresql
+
+  # PostgreSQL Database (for import)
+  WebUIDatabase:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: webui-db
+      DBName: webui_db
+      Engine: postgres
+      EngineVersion: "16.8"
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: 20
+      StorageType: gp2
+      StorageEncrypted: true
+      MultiAZ: false
+      PubliclyAccessible: false
+      VPCSecurityGroups:
+        - sg-0fb9a36de67e382e4  # Existing security group
+      DBSubnetGroupName: !Ref WebUIDBSubnetGroup
+      MasterUsername: webui_admin
+      MasterUserPassword: !Ref DatabasePassword
+      BackupRetentionPeriod: 1
+      PreferredBackupWindow: "12:40-13:10"
+      PreferredMaintenanceWindow: "fri:10:41-fri:11:11"
+      DeletionProtection: false
+      MonitoringInterval: 0
+      Port: 5432
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Component
+          Value: shared-data
+        - Key: Name
+          Value: !Sub 'webui-database-${Environment}'
+        - Key: Service
+          Value: postgresql
+        - Key: CostCenter
+          Value: infrastructure
+
   # ====== IAM ROLES AND POLICIES ======
   
-  # Enhanced role for existing ECS services to access Redis
-  ECSTaskRedisRole:
-    Type: AWS::IAM::Role
-    Properties:
-      RoleName: !Sub 'ecs-redis-role-${Environment}'
-      AssumeRolePolicyDocument:
-        Version: '2012-10-17'
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: 
-                - ecs-tasks.amazonaws.com
-            Action: sts:AssumeRole
-      Policies:
-        - PolicyName: CognitoUserAccess
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action:
-                  - cognito-idp:AdminGetUser
-                  - cognito-idp:ListUsers
-                Resource: !Ref CognitoUserPoolArn
-        - PolicyName: CloudWatchLogsAccess
-          PolicyDocument:
-            Version: '2012-10-17'
-            Statement:
-              - Effect: Allow
-                Action:
-                  - logs:CreateLogGroup
-                  - logs:CreateLogStream
-                  - logs:PutLogEvents
-                Resource: '*'
 
   # ====== MONITORING AND ALERTING ======
 
@@ -273,58 +306,7 @@ Resources:
         - Name: CacheClusterId
           Value: !Ref RedisCluster
 
-  # ====== PARAMETER STORE FOR SERVICE DISCOVERY ======
-  
-  # Redis connection parameters
-  RedisEndpointParameter:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub '/happyfamily/${Environment}/shared-data/redis/endpoint'
-      Type: String
-      Value: !GetAtt RedisCluster.PrimaryEndPoint.Address
-      Description: Redis cluster endpoint for usage tracking
-      Tags:
-        Environment: !Ref Environment
-        Component: usage-tracking
-        Service: redis
-
-  RedisPortParameter:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub '/happyfamily/${Environment}/shared-data/redis/port'
-      Type: String
-      Value: !GetAtt RedisCluster.PrimaryEndPoint.Port
-      Description: Redis cluster port for usage tracking
-      Tags:
-        Environment: !Ref Environment
-        Component: usage-tracking
-        Service: redis
-
-
-  # Cognito integration parameters
-  CognitoUserPoolIdParameter:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub '/happyfamily/${Environment}/shared-data/cognito/user-pool-id'
-      Type: String
-      Value: !Ref CognitoUserPoolId
-      Description: Cognito User Pool ID for user data enrichment
-      Tags:
-        Environment: !Ref Environment
-        Component: usage-tracking
-        Service: cognito
-
-  CognitoUserPoolArnParameter:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub '/happyfamily/${Environment}/shared-data/cognito/user-pool-arn'
-      Type: String
-      Value: !Ref CognitoUserPoolArn
-      Description: Cognito User Pool ARN for IAM policies
-      Tags:
-        Environment: !Ref Environment
-        Component: usage-tracking
-        Service: cognito
+  # ====== OPERATIONAL PARAMETERS ======
 
   # ====== COST BUDGETS ======
   
@@ -339,10 +321,8 @@ Resources:
         TimeUnit: MONTHLY
         BudgetType: COST
         CostFilters:
-          TagKey:
-            - Component
-          TagValue:
-            - shared-data
+          Service:
+            - Amazon ElastiCache
       NotificationsWithSubscribers:
         - Notification:
             NotificationType: ACTUAL
@@ -384,35 +364,17 @@ Resources:
           Value: !Ref RedisCluster
 
   # Parameter Store for usage quotas
+  # Redis Infrastructure Parameters (for monitoring/operations)
   RedisConnectionsQuotaParameter:
     Type: AWS::SSM::Parameter
     Properties:
-      Name: !Sub '/happyfamily/${Environment}/shared-data/quotas/redis-max-connections'
+      Name: !Sub '/${Environment}/redis-ops/max-connections'
       Type: String
       Value: '50'  # Conservative limit for t3.micro
-      Description: Maximum Redis connections quota
+      Description: Maximum Redis connections quota for operations
       Tags:
         Environment: !Ref Environment
-        Component: shared-data
-        Service: redis
-
-  # Usage limits configuration
-  UsageLimitsParameter:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub '/happyfamily/${Environment}/shared-data/usage-limits'
-      Type: String
-      Value: !Sub |
-        {
-          "free": {"daily": 1000, "monthly": 10000},
-          "premium": {"daily": 50000, "monthly": 500000},
-          "enterprise": {"daily": 500000, "monthly": 5000000}
-        }
-      Description: Per-user usage limits by tier (JSON)
-      Tags:
-        Environment: !Ref Environment
-        Component: shared-data
-        Service: usage-limits
+        Service: redis-ops
 
   RedisMonitoringDashboard:
     Type: AWS::CloudWatch::Dashboard
@@ -500,19 +462,33 @@ Outputs:
     Export:
       Name: !Sub '${AWS::StackName}-redis-port'
 
-  # IAM Role Outputs
-  ECSTaskRedisRoleArn:
-    Description: ARN of ECS task role for Redis access
-    Value: !GetAtt ECSTaskRedisRole.Arn
-    Export:
-      Name: !Sub '${AWS::StackName}-ecs-redis-role'
+
 
   # Security Group Outputs
   RedisSecurityGroupId:
     Description: Security group ID for Redis access
     Value: !Ref RedisSecurityGroup
     Export:
-      Name: !Sub '${AWS::StackName}-redis-sg'
+      Name: !Sub '${AWS::StackName}-redis-security-group'
+
+  # Database Outputs
+  DatabaseEndpoint:
+    Description: RDS PostgreSQL database endpoint
+    Value: !GetAtt WebUIDatabase.Endpoint.Address
+    Export:
+      Name: !Sub '${AWS::StackName}-database-endpoint'
+
+  DatabasePort:
+    Description: RDS PostgreSQL database port
+    Value: !GetAtt WebUIDatabase.Endpoint.Port
+    Export:
+      Name: !Sub '${AWS::StackName}-database-port'
+
+  DatabaseName:
+    Description: RDS PostgreSQL database name
+    Value: !Ref WebUIDatabase
+    Export:
+      Name: !Sub '${AWS::StackName}-database-name'
 
   # Integration Values for ECS Services
   EnvironmentVariables:

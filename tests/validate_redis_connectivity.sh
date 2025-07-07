@@ -7,6 +7,7 @@ set -euo pipefail
 
 STACK_NAME="${1:-shared-data-prod}"
 REGION="${AWS_REGION:-us-west-2}"
+PROFILE="${AWS_PROFILE:-happyfamily}"
 
 log() {
   echo "[$(date +'%Y-%m-%d %H:%M:%S')] $1"
@@ -25,6 +26,7 @@ main() {
   REDIS_ENDPOINT=$(aws cloudformation describe-stacks \
     --stack-name "$STACK_NAME" \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --query 'Stacks[0].Outputs[?OutputKey==`RedisEndpoint`].OutputValue' \
     --output text 2>/dev/null)
 
@@ -38,6 +40,7 @@ main() {
   log "Finding suitable instance in VPC for testing"
   INSTANCE_ID=$(aws ec2 describe-instances \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --filters "Name=instance-state-name,Values=running" \
               "Name=vpc-id,Values=vpc-00117ef53e7493b75" \
     --query 'Reservations[0].Instances[0].InstanceId' \
@@ -53,6 +56,7 @@ main() {
   # Check SSM connectivity first
   SSM_STATUS=$(aws ssm describe-instance-information \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
     --query 'InstanceInformationList[0].PingStatus' \
     --output text 2>/dev/null || echo "Unknown")
@@ -66,6 +70,7 @@ main() {
   log "Sending Redis connectivity test command via SSM"
   COMMAND_ID=$(aws ssm send-command \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --instance-ids "$INSTANCE_ID" \
     --document-name "AWS-RunShellScript" \
     --parameters "commands=[
@@ -80,7 +85,17 @@ main() {
       'echo \"Testing basic SET/GET...\"',
       'timeout 10 redis-cli -h $REDIS_ENDPOINT -p 6379 set test:connectivity \"$(date)\" 2>&1 || echo \"SET failed\"',
       'timeout 10 redis-cli -h $REDIS_ENDPOINT -p 6379 get test:connectivity 2>&1 || echo \"GET failed\"',
-      'timeout 10 redis-cli -h $REDIS_ENDPOINT -p 6379 del test:connectivity 2>&1 || echo \"DEL failed\"',
+      'echo \"Testing TTL operations for usage tracking...\"',
+      'timeout 10 redis-cli -h $REDIS_ENDPOINT -p 6379 set test:usage:daily 100 EX 86400 2>&1 || echo \"SET with TTL failed\"',
+      'timeout 10 redis-cli -h $REDIS_ENDPOINT -p 6379 ttl test:usage:daily 2>&1 || echo \"TTL check failed\"',
+      'timeout 10 redis-cli -h $REDIS_ENDPOINT -p 6379 expire test:connectivity 60 2>&1 || echo \"EXPIRE failed\"',
+      'timeout 10 redis-cli -h $REDIS_ENDPOINT -p 6379 persist test:connectivity 2>&1 || echo \"PERSIST failed\"',
+      'echo \"Testing INCR operations for counters...\"',
+      'timeout 10 redis-cli -h $REDIS_ENDPOINT -p 6379 incr test:counter 2>&1 || echo \"INCR failed\"',
+      'timeout 10 redis-cli -h $REDIS_ENDPOINT -p 6379 incrby test:counter 5 2>&1 || echo \"INCRBY failed\"',
+      'timeout 10 redis-cli -h $REDIS_ENDPOINT -p 6379 get test:counter 2>&1 || echo \"GET counter failed\"',
+      'echo \"Cleaning up test keys...\"',
+      'timeout 10 redis-cli -h $REDIS_ENDPOINT -p 6379 del test:connectivity test:usage:daily test:counter 2>&1 || echo \"Cleanup failed\"',
       'echo \"=== Redis Test Complete ===\"'
     ]" \
     --query 'Command.CommandId' \
@@ -96,6 +111,7 @@ main() {
   # Wait for command completion (timeout after 5 minutes)
   aws ssm wait command-executed \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --command-id "$COMMAND_ID" \
     --instance-id "$INSTANCE_ID" \
     --cli-read-timeout 300 \
@@ -105,6 +121,7 @@ main() {
   log "=== Redis Test Results ==="
   STDOUT=$(aws ssm get-command-invocation \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --command-id "$COMMAND_ID" \
     --instance-id "$INSTANCE_ID" \
     --query 'StandardOutputContent' \
@@ -112,6 +129,7 @@ main() {
 
   STDERR=$(aws ssm get-command-invocation \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --command-id "$COMMAND_ID" \
     --instance-id "$INSTANCE_ID" \
     --query 'StandardErrorContent' \
@@ -127,6 +145,7 @@ main() {
   # Check if command succeeded
   STATUS=$(aws ssm get-command-invocation \
     --region "$REGION" \
+    --profile "$PROFILE" \
     --command-id "$COMMAND_ID" \
     --instance-id "$INSTANCE_ID" \
     --query 'Status' \
