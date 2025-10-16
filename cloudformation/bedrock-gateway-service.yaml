@@ -107,6 +107,14 @@ Resources:
                   - ssm:GetParametersByPath
                 Resource:
                   - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/bedrock-gateway/*'
+              - Effect: Allow
+                Action:
+                  - kms:Decrypt
+                Resource:
+                  - !Sub 'arn:aws:kms:${AWS::Region}:${AWS::AccountId}:key/*'
+                Condition:
+                  StringEquals:
+                    'kms:ViaService': !Sub 'ssm.${AWS::Region}.amazonaws.com'
       Tags:
         - Key: Name
           Value: !Sub '${ServiceName}-TaskExecutionRole-${Environment}'
@@ -255,6 +263,12 @@ Resources:
               Value: !Ref AWS::Region
             - Name: ENVIRONMENT
               Value: !Ref Environment
+
+          Secrets:
+            - Name: API_KEY
+              ValueFrom: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/bedrock-gateway/api-key'
+            - Name: PORT
+              ValueFrom: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/bedrock-gateway/port'
           
           LogConfiguration:
             LogDriver: awslogs
