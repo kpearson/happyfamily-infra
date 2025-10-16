@@ -287,6 +287,16 @@ Resources:
               ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/enable-oauth-signup"
             - Name: ENABLE_OAUTH_ROLE_MANAGEMENT
               ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/enable-oauth-role-management"
+
+            # Chat memory configuration
+            - Name: ENABLE_CHAT_MEMORY
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/enable-chat-memory"
+            - Name: CHAT_MEMORY_VECTOR_DB_URL
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/chat-memory-vector-db-url"
+            - Name: MEMORY_LLM_MODEL
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/memory-llm-model"
+            - Name: MEMORY_EMBEDDING_MODEL
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/memory-embedding-model"
             - Name: ENABLE_OAUTH_GROUP_MANAGEMENT
               ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/prod/webui/enable-oauth-group-management"
             - Name: OAUTH_MERGE_ACCOUNTS_BY_EMAIL
@@ -328,6 +338,16 @@ Resources:
               ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/chunk-size"
             - Name: CHUNK_OVERLAP
               ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/chunk-overlap"
+            - Name: CHAT_MEMORY_SEARCH_LIMIT
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/chat-memory-search-limit"
+            - Name: CHAT_MEMORY_SIMILARITY_THRESHOLD
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/chat-memory-similarity-threshold"
+            - Name: CHAT_MEMORY_CONTEXT_FORMAT
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/chat-memory-context-format"
+            - Name: CHAT_MEMORY_INJECT_METHOD
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/chat-memory-inject-method"
+            - Name: CHAT_MEMORY_CONTEXT_WINDOW_SIZE
+              ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${Environment}/webui/chat-memory-context-window-size"
 
           LogConfiguration:
             LogDriver: awslogs
