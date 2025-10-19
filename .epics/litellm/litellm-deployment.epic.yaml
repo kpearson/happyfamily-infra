@@ -1,0 +1,737 @@
+epic:
+  id: litellm-gateway-deployment
+  title: Deploy LiteLLM Gateway with Prometheus/Grafana Monitoring
+  description: |
+    Deploy LiteLLM as a production-grade LLM gateway to replace Bedrock Gateway for Steady Voice AI.
+    Includes comprehensive observability stack (Prometheus + Grafana) with token tracking, rate limiting,
+    budget management, and multi-provider support. Follows "minimal bootstrap, operational flexibility"
+    configuration approach using database-driven configuration for LiteLLM.
+  priority: high
+  estimated_effort: 1-2 weeks
+  target_environment: production
+
+coordination_requirements:
+  epic_baseline: |
+    Before starting any tickets, ensure the following prerequisites are met:
+
+    1. AWS Access and Permissions:
+       - AWS account: 209479305950 (happyfamily)
+       - AWS profile: happyfamily (use --profile happyfamily or export AWS_PROFILE=happyfamily)
+       - AWS region: us-west-2
+       - IAM permissions for: ECS, RDS, EFS, SSM Parameter Store, CloudWatch, Service Discovery
+       - Access to existing VPC, ECS cluster, RDS instance (webui-db), and ALB
+
+    2. Infrastructure Prerequisites:
+       - VPC with private subnets and NAT gateway
+       - ECS cluster: HappyFamily (running with EC2 capacity)
+       - RDS PostgreSQL instance: webui-db (available)
+       - Application Load Balancer: HappyFamily-ALB-prod (HTTPS listener)
+       - Bastion host: webui-db-bastion (i-0c6c7feab6164f78b, IP: 16.144.41.74)
+       - Service discovery namespace: prod.happyfamily.local
+
+    3. Repository Structure:
+       - cloudformation/ directory for stack templates
+       - scripts/ directory for deployment and validation scripts
+       - docs/ directory for architecture and runbooks
+
+    4. Required Tools:
+       - aws-cli (v2.x) configured with 'happyfamily' profile
+       - cfn-lint for CloudFormation template validation (installed)
+       - promtool for Prometheus configuration validation (installed via prometheus)
+       - psql for database operations
+       - ssh access to bastion host (16.144.41.74)
+
+       Setup commands:
+       - export AWS_PROFILE=happyfamily (or use --profile happyfamily on each command)
+       - ssh to bastion: ssh ec2-user@16.144.41.74
+
+    5. External Services:
+       - PagerDuty account for critical alarm notifications
+       - Slack workspace with webhook for warning notifications
+       - Password manager (1Password/LastPass) for secret documentation
+
+    CRITICAL: DEPLOYMENT EXECUTION POLICY
+    =====================================
+
+    This epic involves INFRASTRUCTURE DEPLOYMENT to AWS, not just file creation.
+
+    ALL CloudFormation tickets (litellm-003, litellm-004, litellm-005) require:
+
+    1. Template/Script Creation: Write CloudFormation templates or configuration files
+    2. **ACTUAL DEPLOYMENT TO AWS**: Execute deployment commands (not just document them)
+    3. Resource Verification: Confirm AWS resources exist and are operational
+
+    Infrastructure Ticket Completion Checklist:
+    - [ ] File(s) created and pass validation (cfn-lint, promtool, etc.)
+    - [ ] Deployment executed: Commands run against AWS (aws cloudformation deploy, aws efs create-file-system, etc.)
+    - [ ] Stack/Resource status verified: CREATE_COMPLETE or resources exist in AWS
+    - [ ] Acceptance criteria verified against LIVE AWS RESOURCES (not just file contents)
+
+    A CloudFormation/infrastructure ticket is NOT complete with only committed files.
+    You must execute deployments and verify resources are running in AWS.
+
+    For tickets requiring AWS deployment, the deliverable is DEPLOYED INFRASTRUCTURE,
+    not just configuration files.
+
+    AWS Command Execution:
+    - Always use AWS profile: --profile happyfamily (or export AWS_PROFILE=happyfamily)
+    - Always use region: --region us-west-2 (or set as default in profile)
+    - Bastion host access: ssh ec2-user@16.144.41.74
+
+tasks:
+  - id: litellm-001
+    title: Database Setup and Configuration
+    description: |
+      Create litellm_db database in existing RDS instance with proper user permissions and security group configuration.
+
+      Key functions:
+      - create_database(name: str, user: str, password: str) -> DatabaseConfig: Create isolated database with user permissions using psql CREATE DATABASE and CREATE USER commands
+      - validate_connection(conn_string: str) -> bool: Test database accessibility from bastion host with SELECT 1 test query
+      - update_security_group(db_sg: str, client_sg: str, port: int = 5432) -> SecurityGroupRule: Allow ingress from LiteLLM security group to RDS using aws ec2 authorize-security-group-ingress
+    dependencies: []
+    acceptance_criteria:
+      - Database litellm_db created in existing RDS instance
+      - User litellm_user created with all necessary permissions on litellm_db
+      - Connection string tested from bastion host successfully
+      - RDS security group updated to allow ingress from LiteLLM security group (port 5432)
+      - Database accessible via psql with test query returning successful result
+    technical_notes: |
+      - Use existing webui-db RDS instance
+      - Create separate database litellm_db for isolation
+      - Generate secure password and store in SSM at /prod/litellm/database-url
+      - Schema will be auto-created by LiteLLM on first startup via Prisma migrations
+      - Connection format: postgresql://litellm_user:<password>@<rds-endpoint>:5432/litellm_db
+
+  - id: litellm-002
+    title: Generate and Store SSM Secrets
+    description: |
+      Generate all required secrets (master key, salt key, database URL, Grafana password) and store in AWS SSM Parameter Store.
+
+      Key functions:
+      - generate_master_key(prefix: str = "sk-", length: int = 64) -> str: Generate LiteLLM master key with openssl rand -hex 32 and sk- prefix
+      - generate_salt_key(length: int = 64) -> str: Generate immutable encryption salt using openssl rand -hex 32 (NEVER rotate this key)
+      - store_parameter(name: str, value: str, type: str = "SecureString") -> str: Store parameter in SSM with KMS encryption using aws ssm put-parameter
+    dependencies: [litellm-001]
+    acceptance_criteria:
+      - Parameter /prod/litellm/database-url created as SecureString
+      - Parameter /prod/litellm/master-key created as SecureString (64 char, sk- prefix)
+      - Parameter /prod/litellm/salt-key created as SecureString (64 char hex, NEVER CHANGE)
+      - Parameter /prod/grafana/admin-password created as SecureString
+      - All 4 parameters readable via aws ssm get-parameter --with-decryption without error
+      - Salt key documented in docs/security/litellm-secrets.md with WARNING section explaining NEVER ROTATE
+      - Salt key documented in password manager (1Password/LastPass) with NEVER ROTATE tag
+    technical_notes: |
+      - Master key format: sk-$(openssl rand -hex 32)
+      - Salt key format: $(openssl rand -hex 32) - encrypts stored credentials, NEVER rotate
+      - Grafana password: $(openssl rand -base64 24)
+      - Use default KMS key or shared KMS key for encryption
+      - Document in password manager for team access
+      - Salt key documentation locations: docs/security/litellm-secrets.md and password manager entry
+
+  - id: litellm-003
+    title: Create EFS Filesystem and Populate Monitoring Configuration
+    description: |
+      Create EFS filesystem for Prometheus/Grafana persistent storage with access points and populate with initial configuration files.
+
+      Key functions:
+      - create_efs_filesystem(name: str, encrypted: bool = True, lifecycle_policy: str = "30_DAYS") -> FilesystemId: Create encrypted EFS with lifecycle management using aws efs create-file-system
+      - create_access_point(fs_id: str, path: str, uid: int, gid: int) -> AccessPointId: Configure access point with POSIX permissions using aws efs create-access-point
+      - populate_prometheus_config(mount_path: str, service_dns: str, scrape_interval: str = "10s") -> ConfigFile: Generate prometheus.yml with service discovery for LiteLLM endpoint
+    dependencies: []
+    acceptance_criteria:
+      - EFS filesystem monitoring-efs-prod created with encryption enabled
+      - Three access points created (prometheus-data, prometheus-config, grafana-data)
+      - Access point permissions set correctly (1000:1000 for Prometheus, 472:472 for Grafana)
+      - prometheus.yml configuration file created and validated with promtool
+      - Grafana datasource provisioning file created (prometheus.yaml)
+      - Grafana dashboard provisioning files created (litellm.yaml, litellm.json)
+      - EFS mounted on bastion/EC2 instance and all files verified with correct permissions
+      - EFS mount targets created in all private subnets
+      - Grafana provisioning structure verified (ls /var/lib/grafana/provisioning/datasources/prometheus.yaml exists, ls /var/lib/grafana/provisioning/dashboards/litellm.yaml exists, ls /var/lib/grafana/dashboards/litellm.json exists)
+      - Grafana provisioning file permissions verified (472:472 on all provisioning files)
+    technical_notes: |
+      - Performance Mode: General Purpose, Throughput Mode: Bursting
+      - Lifecycle Management: 30 days to Infrequent Access
+      - Directory structure: /prometheus-config, /prometheus-data, /grafana-data
+      - Grafana provisioning structure: /var/lib/grafana/provisioning/datasources/, /var/lib/grafana/provisioning/dashboards/, /var/lib/grafana/dashboards/
+      - Prometheus config uses DNS-based service discovery: litellm.prod.happyfamily.local:4000
+      - Import LiteLLM dashboard from litellm/cookbook/grafana_dashboard/dashboard_v2/
+
+  - id: litellm-004
+    title: Create LiteLLM CloudFormation Stack
+    description: |
+      Develop and deploy litellm-service-prod.yaml CloudFormation template with ECS service, task definition, IAM roles, and security groups.
+
+      Key functions:
+      - create_security_group(name: str, vpc_id: str, ingress_rules: List[Rule]) -> SecurityGroupId: Define network access for LiteLLM using AWS::EC2::SecurityGroup resource
+      - create_task_definition(image: str, cpu: int, memory: int, env_vars: Dict, secrets: List[SSMSecret]) -> TaskDefinitionArn: Configure ECS task with AWS::ECS::TaskDefinition including SSM parameter references
+      - configure_service_discovery(service_name: str, namespace: str, port: int) -> ServiceDiscoveryConfig: Enable DNS-based discovery using AWS::ServiceDiscovery::Service for litellm.prod.happyfamily.local
+    dependencies: [litellm-001, litellm-002]
+    acceptance_criteria:
+      - CloudFormation template litellm-service-prod.yaml passes cfn-lint validation
+      - Template passes aws cloudformation validate-template
+      - Security group LiteLLM-SecurityGroup-prod created with proper ingress/egress rules
+      - IAM task execution role created with SSM parameter access for /prod/litellm/*
+      - IAM task role created with AmazonBedrockFullAccess and CloudWatch Logs permissions
+      - Task definition created with 512 CPU, 1024 MB memory, awsvpc network mode
+      - Task definition values validated (aws ecs describe-task-definition returns cpu=512, memory=1024, image=ghcr.io/berriai/litellm:v1.49.0)
+      - Service discovery configured for litellm.prod.happyfamily.local
+      - Stack deploys successfully with status CREATE_COMPLETE or UPDATE_COMPLETE
+      - CloudWatch log group /ecs/LiteLLM-prod created
+      - Auto-scaling configured and verified (min=1, max=3, target=70% CPU)
+    technical_notes: |
+      - Template location: cloudformation/services/litellm-service-prod.yaml
+      - Stack name: litellm-service-prod
+      - Deploy command: aws cloudformation deploy --template-file cloudformation/services/litellm-service-prod.yaml --stack-name litellm-service-prod --capabilities CAPABILITY_IAM
+      - Image: ghcr.io/berriai/litellm:v1.49.0 (pinned version, not latest)
+      - Container port: 4000
+      - Environment vars: AWS_DEFAULT_REGION, ENVIRONMENT=prod, STORE_MODEL_IN_DB=True, PORT=4000
+      - Secrets from SSM: DATABASE_URL, LITELLM_MASTER_KEY, LITELLM_SALT_KEY
+      - Command: --port 4000 --num_workers 2 (NO --config flag, database-driven config)
+      - Health check: wget http://localhost:4000/health/liveliness
+      - Launch type: EC2 (uses existing cluster capacity, $0 marginal compute cost)
+
+  - id: litellm-005
+    title: Create Monitoring Services CloudFormation Stack
+    description: |
+      Develop and deploy monitoring-services-prod.yaml with Prometheus and Grafana ECS services, ALB integration, and security groups.
+
+      Key functions:
+      - create_efs_resources(filesystem_id: str) -> EFSResources: Define EFS filesystem, access points, and security groups in CloudFormation
+      - create_prometheus_task(image: str, efs_volumes: List[Volume]) -> TaskDefinition: Configure Prometheus task definition with data and config EFS mounts
+      - create_grafana_alb_rule(listener_arn: str, target_group_arn: str, priority: int, path_pattern: str = "/grafana*") -> ListenerRule: Add ALB routing rule for Grafana UI
+    dependencies: [litellm-003, litellm-004]
+    acceptance_criteria:
+      - CloudFormation template monitoring-services-prod.yaml passes cfn-lint and validation
+      - EFS resources (filesystem, access points, security group) created in template
+      - Prometheus task definition created (256 CPU, 512 MB, awsvpc network mode)
+      - Prometheus service created with EFS volume mounts (data and config)
+      - Prometheus alert rules file created and validated (prometheus-alerts.yml with HighErrorRate, SlowResponse, DatabaseDown rules)
+      - Prometheus alert rules loaded and verified (curl prometheus.prod.happyfamily.local:9090/api/v1/rules shows 3+ rules)
+      - Alert rules file validated with promtool check rules prometheus-alerts.yml (returns OK)
+      - Grafana task definition created (256 CPU, 512 MB, bridge network mode)
+      - Grafana service created with EFS volume mount (data only)
+      - Grafana target group created with health check path /api/health
+      - ALB listener rule created with priority 50 for path /grafana*
+      - Security groups created for Prometheus, Grafana, and EFS with correct ingress/egress
+      - Service discovery configured for prometheus.prod.happyfamily.local
+      - Stack deploys successfully with status CREATE_COMPLETE
+      - Prometheus retention verified (container args include --storage.tsdb.retention.time=15d)
+    technical_notes: |
+      - Template location: cloudformation/services/monitoring-services-prod.yaml
+      - Stack name: monitoring-services-prod
+      - Deploy command: aws cloudformation deploy --template-file cloudformation/services/monitoring-services-prod.yaml --stack-name monitoring-services-prod --capabilities CAPABILITY_IAM
+      - Prometheus image: prom/prometheus:v2.54.0 (pinned version, not latest)
+      - Grafana image: grafana/grafana:11.2.0 (pinned version, not latest)
+      - Grafana env vars: GF_SERVER_ROOT_URL=https://steadyvoice.ai/grafana, GF_SERVER_SERVE_FROM_SUB_PATH=true
+      - Both use EC2 launch type (existing cluster, no Fargate)
+      - Grafana uses existing ALB (no new ALB needed, saves ~$16/month)
+      - EFS transit encryption enabled for all mounts
+      - Prometheus alert rules file location: /prometheus-config/prometheus-alerts.yml on EFS
+      - Alert rules: HighErrorRate (>5% errors for 5min), SlowResponse (p95 >3s for 5min), DatabaseDown (connection failures)
+
+  - id: litellm-006
+    title: Verify Infrastructure Deployment (Phase 1 Acceptance)
+    description: |
+      Run comprehensive post-deployment tests to verify all infrastructure components are operational before configuration.
+
+      Key functions:
+      - verify_ecs_services(cluster: str, service_names: List[str]) -> ServiceHealthStatus: Check runningCount equals desiredCount for all services using aws ecs describe-services
+      - verify_service_discovery(dns_names: List[str]) -> DNSResolutionStatus: Test DNS resolution for service discovery endpoints using dig or nslookup
+      - verify_database_tables(conn_string: str, expected_prefix: str = "litellm_") -> TableList: Query database for auto-created LiteLLM tables using SELECT table_name FROM information_schema.tables
+    dependencies: [litellm-004, litellm-005]
+    acceptance_criteria:
+      - All 3 ECS services (LiteLLM, Prometheus, Grafana) have runningCount = desiredCount = 1
+      - Service discovery DNS resolving for litellm.prod.happyfamily.local and prometheus.prod.happyfamily.local
+      - Health endpoints responding (LiteLLM /health/liveliness, Prometheus /-/healthy, Grafana /api/health)
+      - LiteLLM database tables auto-created (15-20 tables starting with litellm_)
+      - EFS mounted and accessible from containers (verified via exec into task, ls /prometheus, ls /grafana)
+      - EFS write test completed (create test file via Prometheus container, verify persists across task restart)
+      - Security groups configured correctly (verified via describe-security-groups)
+      - Security group connectivity validated (from bastion curl http://litellm.prod.happyfamily.local:4000/health success, curl http://prometheus.prod.happyfamily.local:9090/-/healthy success, curl https://steadyvoice.ai/grafana/api/health success)
+      - Negative security test completed (attempt direct connection from public internet to LiteLLM port 4000, should fail/timeout)
+      - No CloudWatch alarms in ALARM state
+      - All 4 SSM parameters exist and readable
+      - CloudFormation stacks show CREATE_COMPLETE or UPDATE_COMPLETE status
+      - All acceptance criteria from section 10.1 (Phase 1) pass
+    technical_notes: |
+      - This is the Phase 1 gate - ALL criteria must pass before proceeding to Phase 2
+      - Run verification script or manual checklist
+      - Document any warnings or non-critical issues
+      - If any criteria fail, do NOT proceed to Phase 2 configuration
+      - Security group connectivity tests validate network isolation and access patterns
+      - EFS write test ensures data persistence across container restarts
+
+  - id: litellm-007
+    title: Configure LiteLLM Models via Web UI
+    description: |
+      Access LiteLLM Web UI and configure Bedrock models (claude-sonnet-4, claude-haiku) for production use.
+
+      Key functions:
+      - setup_port_forward(bastion_host: str, local_port: int, remote_dns: str, remote_port: int) -> SSHTunnel: Create SSH tunnel using ssh -L 4000:litellm.prod.happyfamily.local:4000 bastion
+      - configure_model(model_name: str, provider: str, model_id: str, region: str) -> ModelConfig: Add model via Web UI, storing configuration in litellm_modeltable
+      - test_model_request(api_base: str, model: str, api_key: str, prompt: str) -> APIResponse: Validate model with test OpenAI-compatible API call
+    dependencies: [litellm-006]
+    acceptance_criteria:
+      - LiteLLM Web UI accessible via bastion port forward (ssh -L 4000:litellm.prod.happyfamily.local:4000)
+      - Successfully logged in with master key from SSM parameter
+      - At least 2 models configured (claude-sonnet-4, claude-haiku) with provider=bedrock
+      - Models verified in database (SELECT model_name, litellm_provider FROM litellm_modeltable)
+      - Test API request successful with configured model using master key
+      - Models use IAM role authentication (no API key stored, leverages task role)
+      - Configuration persists after container restart
+    technical_notes: |
+      - Model configuration: Model Name=claude-sonnet-4, Provider=bedrock, Model ID=anthropic.claude-3-5-sonnet-20241022-v2:0, Region=us-west-2, API Key=(empty)
+      - Repeat for claude-haiku and other required models
+      - All config stored in database (litellm_modeltable), no config files needed
+      - Bedrock uses IAM role (AmazonBedrockFullAccess on task role), no credentials needed
+
+      Interface contract for litellm-008:
+      - Provides: litellm_modeltable rows with model_name=['claude-sonnet-4', 'claude-haiku']
+      - Provides: Web UI accessible at http://localhost:4000 via port forward (ssh -L 4000:litellm.prod.happyfamily.local:4000 bastion)
+      - Provides: Master key authentication working (from /prod/litellm/master-key SSM parameter)
+      - Consumer: litellm-008 will use these configured models to create virtual key with budget limits
+
+  - id: litellm-008
+    title: Create Virtual API Key for WebUI
+    description: |
+      Generate LiteLLM virtual key for WebUI service with budget limits and store in SSM.
+
+      Key functions:
+      - create_virtual_key(master_key: str, models: List[str], budget_usd: float, duration_days: int, metadata: Dict) -> VirtualKey: Generate key via LiteLLM Web UI /key/generate endpoint with budget enforcement
+      - store_virtual_key(key: str, ssm_path: str = "/prod/webui/litellm-api-key") -> None: Store generated key in SSM Parameter Store as SecureString
+      - test_virtual_key(api_base: str, virtual_key: str, model: str) -> bool: Validate key works and budget tracking is active
+    dependencies: [litellm-007]
+    acceptance_criteria:
+      - Virtual key created via LiteLLM Web UI with models claude-sonnet-4 and claude-haiku
+      - Budget limit set to $1000 USD with 90-day duration
+      - Metadata added with service=webui tag
+      - Virtual key stored in SSM parameter /prod/webui/litellm-api-key as SecureString
+      - Test API request successful using virtual key (not master key)
+      - Key verified in database (litellm_verificationtoken table)
+      - Request logged to database with correct metadata
+    technical_notes: |
+      - Virtual key provides isolation from master key
+      - Budget enforcement at key level
+      - Can be rotated without affecting LiteLLM master key
+      - Metadata helps track usage by service
+
+  - id: litellm-009
+    title: Verify Monitoring Stack Integration (Phase 2 Acceptance)
+    description: |
+      Validate Prometheus metrics collection and Grafana dashboards are operational with LiteLLM data.
+
+      Key functions:
+      - verify_prometheus_targets(prometheus_url: str) -> TargetStatus: Check scrape target status using GET /api/v1/targets endpoint
+      - verify_grafana_datasource(grafana_url: str, admin_password: str) -> DataSourceStatus: Test Prometheus datasource connection via Grafana API
+      - verify_token_tracking(db_conn: str, min_requests: int = 1) -> TokenTrackingStatus: Query litellm_spend table for token counts and cost attribution
+    dependencies: [litellm-007, litellm-008]
+    acceptance_criteria:
+      - Prometheus scraping LiteLLM metrics (target status=up in /api/v1/targets)
+      - LiteLLM /metrics endpoint returning prometheus format metrics
+      - Grafana accessible at https://steadyvoice.ai/grafana
+      - Grafana login successful with admin password from SSM
+      - Prometheus datasource configured and test successful (Data source is working)
+      - LiteLLM dashboard imported and showing data in at least one panel
+      - Test API requests appear in Grafana dashboard metrics
+      - Token tracking working (all token fields > 0 in litellm_spend table)
+      - All acceptance criteria from section 10.2 (Phase 2) pass
+    technical_notes: |
+      - This is the Phase 2 gate - ensures monitoring operational before production traffic
+      - Prometheus scrapes every 10 seconds from litellm.prod.happyfamily.local:4000/metrics
+      - Grafana datasource URL: http://prometheus.prod.happyfamily.local:9090
+      - May take 1-2 minutes for first metrics to appear in dashboards
+      - Verify at least 1 test request logged with token counts in database
+
+  - id: litellm-010
+    title: Implement WebUI Feature Flag for Canary Deployment
+    description: |
+      Add USE_LITELLM feature flag to WebUI code to enable gradual traffic migration from Bedrock Gateway to LiteLLM.
+
+      Key functions:
+      - implement_feature_flag(env_var: str = "USE_LITELLM", default: bool = False) -> FeatureFlagConfig: Add conditional routing logic in WebUI code to switch between LiteLLM and Bedrock Gateway
+      - create_ssm_flag(param_name: str, initial_value: str = "false") -> None: Create SSM parameter /prod/webui/use-litellm for runtime control
+      - test_rollback(flag_values: List[bool], expected_backends: List[str]) -> RollbackValidation: Verify instant traffic switch by toggling flag between true/false
+      - get_canary_users(ssm_param: str = "/prod/webui/litellm-canary-users") -> List[str]: Read comma-separated user IDs from SSM parameter for per-user canary deployment
+    dependencies: [litellm-009, litellm-022, litellm-025]
+    acceptance_criteria:
+      - WebUI code updated with USE_LITELLM environment variable (default=false)
+      - Code conditionally routes to LiteLLM or Bedrock Gateway based on flag
+      - Per-user canary logic implemented (checks user_id against SSM canary user list)
+      - SSM parameter /prod/webui/use-litellm created with value false
+      - SSM parameter /prod/webui/litellm-canary-percentage created with value 0
+      - SSM parameter /prod/webui/litellm-canary-users created with empty value
+      - WebUI deployed with feature flag disabled (all traffic to Bedrock Gateway)
+      - WebUI logs show feature flag variable at startup
+      - Code changes reviewed and merged to main branch
+      - Rollback tested: Set USE_LITELLM=true, verify LiteLLM traffic in logs, set USE_LITELLM=false, verify Bedrock Gateway traffic within 30 seconds
+      - No code deployment required for rollback (SSM parameter change only)
+      - Rollback timing measured and documented: < 1 minute from parameter change to traffic switch
+    technical_notes: |
+      - Implementation location: backend/app/services/llm_client.py (or equivalent WebUI LLM client module)
+      - Feature flag logic:
+        ```python
+        canary_percentage = int(os.getenv("LITELLM_CANARY_PERCENTAGE", "0"))
+        canary_users = get_canary_users()  # Reads from SSM /prod/webui/litellm-canary-users
+
+        if os.getenv("USE_LITELLM", "false").lower() == "true":
+            api_base = "http://litellm.prod.happyfamily.local:4000/v1"
+        elif user_id in canary_users:
+            api_base = "http://litellm.prod.happyfamily.local:4000/v1"
+        elif canary_percentage > 0 and (hash(user_id) % 100) < canary_percentage:
+            api_base = "http://litellm.prod.happyfamily.local:4000/v1"
+        else:
+            api_base = "http://bedrock-gateway.prod.happyfamily.local/api/v1"
+        ```
+      - Percentage control: SSM parameter /prod/webui/litellm-canary-percentage (0-100)
+      - User selection: SSM parameter /prod/webui/litellm-canary-users (comma-separated IDs)
+      - Hash-based random sampling for percentage rollout (deterministic per user)
+      - Feature flag controlled via SSM parameter for instant rollback
+      - Keep Bedrock Gateway running during entire canary period
+
+  - id: litellm-011
+    title: Execute Canary Deployment with Test User (Phase 3)
+    description: |
+      Enable feature flag for test user and validate LiteLLM functionality with production traffic monitoring.
+
+      Key functions:
+      - enable_user_flag(user_id: str, flag_enabled: bool) -> None: Enable feature flag for specific test user via user metadata or database flag
+      - monitor_user_traffic(user_id: str, backend: str, duration_minutes: int) -> TrafficMetrics: Track test user requests to verify routing to LiteLLM
+      - compare_latency(litellm_requests: List[Request], bedrock_requests: List[Request]) -> LatencyComparison: Measure p50/p95/p99 latency between backends
+    dependencies: [litellm-010]
+    acceptance_criteria:
+      - Feature flag enabled for 1 test user account
+      - Test user successfully sends chat messages through LiteLLM
+      - Test user requests logged in LiteLLM database with correct user_id and metadata
+      - No errors in LiteLLM logs for test user traffic (ERROR filter shows no chat completion errors)
+      - Production users still routing to Bedrock Gateway (verified in logs)
+      - Latency comparable to Bedrock Gateway baseline (< 3 seconds average)
+      - Test user traffic visible in Grafana dashboard
+      - Feature flag rollback tested and verified (can disable and return to Bedrock Gateway)
+    technical_notes: |
+      - Use internal test account or create dedicated test user
+      - Monitor both LiteLLM and Bedrock Gateway logs in parallel
+      - Latency baseline from Bedrock Gateway: typically < 2 seconds
+      - If any issues, immediately rollback via feature flag (no deployment needed)
+
+  - id: litellm-012
+    title: Scale Canary to 10% Production Traffic
+    description: Gradually increase feature flag rollout to 10% of production users and monitor for 24 hours
+    dependencies: [litellm-011]
+    acceptance_criteria:
+      - Feature flag enabled for 10% of production users (via random sampling or user cohort)
+      - Traffic split verified (LiteLLM_COUNT / TOTAL_COUNT ≈ 0.10 ±0.05 over 10-minute window)
+      - Error rate within acceptable threshold (< 5% for LiteLLM traffic)
+      - No user-reported issues for 24 hours
+      - Grafana dashboard showing steady 10% traffic to LiteLLM
+      - Rollback procedure validated and ready for immediate use
+      - All acceptance criteria from section 10.3 (Phase 3) pass
+    technical_notes: |
+      - Monitor closely for first 2 hours, then periodic checks
+      - Compare error rates and latency between LiteLLM and Bedrock Gateway
+      - If error rate spikes or latency degrades, rollback immediately
+      - Keep 24-hour window stable before proceeding to Phase 4
+
+  - id: litellm-013
+    title: Increase to 50% Traffic and Monitor
+    description: Scale canary deployment to 50% of production traffic and monitor for 24 hours before full migration
+    dependencies: [litellm-012]
+    acceptance_criteria:
+      - Feature flag enabled for 50% of production users
+      - Traffic split verified (approximately 50/50 between LiteLLM and Bedrock Gateway)
+      - Error rate remains below 1% for LiteLLM traffic
+      - Latency p95 remains below 3 seconds
+      - No CloudWatch alarms firing for LiteLLM service
+      - Database connection pool healthy (no exhaustion)
+      - No user-reported issues for 24 hours at 50% traffic
+      - Auto-scaling behavior validated if traffic triggers scale-out
+    technical_notes: |
+      - This is the final validation before 100% migration
+      - Monitor resource utilization (CPU, memory, database connections)
+      - Verify auto-scaling triggers if needed (target 70% CPU)
+      - 24-hour stability window required before proceeding to 100%
+
+  - id: litellm-014
+    title: Migrate to 100% LiteLLM Traffic (Phase 4)
+    description: Enable feature flag for all users, routing 100% of production traffic through LiteLLM
+    dependencies: [litellm-013]
+    acceptance_criteria:
+      - Feature flag enabled for 100% of users (USE_LITELLM=true for all)
+      - Bedrock Gateway receiving 0 requests (verified in logs over 10-minute window)
+      - LiteLLM receiving all production traffic (request count matches baseline)
+      - Error rate below 1% across all traffic
+      - Latency p95 below 3 seconds across all traffic
+      - No CloudWatch alarms in ALARM state
+      - All active users successfully making requests (verified in database)
+      - Token tracking accurate with no null/zero token counts
+      - No user-reported issues for first 4 hours of 100% traffic
+    technical_notes: |
+      - This is the critical migration moment - have rollback procedure ready
+      - Monitor intensively for first 2-4 hours
+      - Keep Bedrock Gateway running (desired count 1) for quick rollback
+      - If any issues, immediately rollback to 50% or 0% via feature flag
+
+  - id: litellm-015
+    title: 72-Hour Stability Validation
+    description: Monitor 100% LiteLLM traffic for 72 consecutive hours to validate stability before permanent migration
+    dependencies: [litellm-014]
+    acceptance_criteria:
+      - 72 hours of continuous 100% traffic through LiteLLM
+      - Error rate consistently below 1% each day (verified in database query)
+      - Average latency consistently below 3 seconds each day
+      - No user-reported issues related to chat functionality
+      - No incidents requiring rollback to Bedrock Gateway
+      - All acceptance criteria from section 10.4 (Phase 4) pass for 72 hours
+      - Production metrics stable and within SLAs
+    technical_notes: |
+      - This is the Phase 4 gate - 72 hours of proven stability
+      - Daily review of metrics and logs
+      - After successful 72-hour window, proceed to permanent migration
+      - Document any minor issues or optimizations needed
+
+  - id: litellm-016
+    title: Permanent WebUI Migration - Remove Feature Flag
+    description: Update WebUI task definition to use LiteLLM permanently and remove feature flag code
+    dependencies: [litellm-015]
+    acceptance_criteria:
+      - WebUI task definition updated with OPENAI_API_BASE_URL=http://litellm.prod.happyfamily.local:4000/v1
+      - Feature flag code removed from WebUI codebase (no more USE_LITELLM conditional logic)
+      - WebUI deployed with LiteLLM as only backend (no Bedrock Gateway fallback)
+      - OPENAI_API_KEY updated to use virtual key from SSM (/prod/webui/litellm-api-key)
+      - WebUI logs show no references to feature flag (grep USE_LITELLM returns 0 results)
+      - WebUI successfully handles requests for 24 hours post-deployment
+      - Task definition verified via aws ecs describe-task-definition
+    technical_notes: |
+      - This makes LiteLLM the permanent backend
+      - Remove conditional logic, simplify to single API base URL
+      - Update environment variables in CloudFormation template
+      - Keep Bedrock Gateway service running for 1 more week (Phase 5)
+
+  - id: litellm-017
+    title: One-Week Validation Period
+    description: Monitor production with permanent LiteLLM configuration for 1 full week before infrastructure cleanup
+    dependencies: [litellm-016]
+    acceptance_criteria:
+      - 7 consecutive days of stable LiteLLM operation with permanent configuration
+      - Error rate consistently below 1% each day (verified in database)
+      - Average latency consistently below 3 seconds each day
+      - Total request volume matches expected baseline (no drop-off)
+      - No user-reported issues for entire week
+      - No incidents requiring rollback or emergency changes
+      - Daily metrics review completed each day
+    technical_notes: |
+      - This is the final validation before Bedrock Gateway removal
+      - Bedrock Gateway still running (desired count 1) but receiving 0 traffic
+      - Can quickly restart Bedrock Gateway if critical issue found
+      - After 1 week, proceed to Phase 5 cleanup
+
+  - id: litellm-018
+    title: Decommission Bedrock Gateway Service (Phase 5)
+    description: Stop Bedrock Gateway ECS service, delete CloudFormation stack, and clean up resources
+    dependencies: [litellm-017]
+    acceptance_criteria:
+      - Bedrock Gateway service desired count set to 0 (monitored for 24 hours)
+      - No requests to Bedrock Gateway in 24-hour verification period
+      - CloudFormation stack bedrock-gateway-service-prod deleted successfully (DELETE_COMPLETE)
+      - IAM roles BedrockGateway-TaskRole-prod and BedrockGateway-TaskExecutionRole-prod deleted
+      - Security group rules referencing Bedrock Gateway removed or updated
+      - CloudWatch log group /ecs/BedrockGateway-prod retained for audit (set retention to 30 days)
+      - All acceptance criteria from section 10.5 (Phase 5) pass
+    technical_notes: |
+      - First set desired count to 0 and wait 24 hours (safety window for quick restart)
+      - Then delete stack (irreversible)
+      - Retain logs for audit trail and debugging
+      - Cost savings: ~$10/month from Bedrock Gateway removal
+
+  - id: litellm-019
+    title: Update Documentation and Monitoring
+    description: Update all architecture diagrams, runbooks, and monitoring dashboards to reflect LiteLLM as production LLM gateway
+    dependencies: [litellm-018]
+    acceptance_criteria:
+      - Architecture diagrams updated to show LiteLLM (not Bedrock Gateway)
+      - API endpoint documentation updated with LiteLLM endpoints and examples
+      - Runbook created for common LiteLLM issues and troubleshooting (see Appendix D in spec)
+      - Rollback procedures documented in docs/runbooks/litellm-rollback.md with sections for immediate rollback (feature flag), task definition revert (CloudFormation), and infrastructure rollback (stack deletion)
+      - Rollback commands from spec sections 12.1-12.4 included in runbook
+      - Expected rollback timing documented (feature flag < 1 minute, task definition revert ~5 minutes, infrastructure rollback ~15-20 minutes)
+      - Disaster recovery procedures updated with LiteLLM-specific steps
+      - Grafana dashboards cleaned up (Bedrock Gateway panels removed)
+      - Monitoring dashboard shows LiteLLM as primary service
+      - WebUI codebase has no references to bedrock-gateway (except comments/docs)
+      - All documentation reviewed and approved
+    technical_notes: |
+      - Update /docs with new architecture
+      - Create LiteLLM-specific troubleshooting guide (see Appendix D in spec)
+      - Document database-driven configuration approach
+      - Update onboarding docs for new team members
+      - Rollback runbook location: docs/runbooks/litellm-rollback.md
+
+  - id: litellm-020
+    title: Configure CloudWatch Alarms and Alerts
+    description: |
+      Set up comprehensive CloudWatch alarms for LiteLLM, Prometheus, and Grafana with PagerDuty and Slack integration.
+
+      Key functions:
+      - create_service_alarm(metric_name: str, threshold: float, eval_periods: int, alarm_actions: List[str]) -> AlarmArn: Create CloudWatch alarm using PutMetricAlarm API
+      - configure_sns_notifications(topic_name: str, endpoints: List[Endpoint]) -> TopicArn: Set up SNS topic with PagerDuty and Slack subscriptions
+      - test_alarm_notification(alarm_name: str, test_state: str = "ALARM") -> NotificationResult: Trigger test alarm and verify notifications received
+    dependencies: [litellm-005, litellm-006]
+    acceptance_criteria:
+      - Critical alarms created (LiteLLM-Service-Down, LiteLLM-High-Error-Rate, LiteLLM-Database-Connection-Failed)
+      - Warning alarms created (LiteLLM-High-CPU, LiteLLM-High-Memory, LiteLLM-Slow-Response, Prometheus-Storage-High)
+      - PagerDuty integration configured for critical alarms
+      - Slack integration configured for warning alarms
+      - All alarms tested with simulated conditions
+      - Alarm actions verified (notifications received in PagerDuty and Slack)
+      - Alarm thresholds documented in runbook
+    technical_notes: |
+      - Critical: UnHealthyHostCount >= 1 for 2min, ErrorCount > 5% for 5min
+      - Warning: CPU > 80% for 5min, Memory > 80% for 5min, p95 latency > 3s for 5min
+      - Use SNS topics for alarm notifications
+      - Test with manual alarm state change or real traffic spike
+
+  - id: litellm-021
+    title: Implement Cost Tracking and Budget Alerts
+    description: Set up daily cost reports, budget alerts, and per-user cost attribution using LiteLLM's token tracking
+    dependencies: [litellm-009, litellm-014]
+    acceptance_criteria:
+      - CloudWatch dashboard created showing daily cost metrics
+      - Budget alerts configured for key thresholds ($500/month, $1000/month)
+      - Cost attribution report created (by user, by model, by service)
+      - Daily cost report automated (scheduled query or Lambda)
+      - Grafana Business Metrics dashboard created with cost panels
+      - Budget enforcement tested (create test virtual key with $1 limit, exceed limit, verify 429 error with Budget exceeded message)
+      - Budget alert tested (approach 80% of limit, verify alert fires)
+      - Cost optimization opportunities documented
+    technical_notes: |
+      - Use litellm_spend table for cost data (spend column)
+      - Calculate costs from token counts and model pricing
+      - Queries in section 11.4 (CloudWatch Logs Insights)
+      - Set up AWS Budgets for infrastructure costs
+      - Grafana dashboard panels: Total Cost, Cost by User, Cost by Model (pie chart)
+      - Budget enforcement validation: Create temporary test key with low limit to verify enforcement works
+
+  - id: litellm-022
+    title: Configure Advanced LiteLLM Features
+    description: Enable additional LiteLLM features like rate limiting, caching, and multi-provider fallbacks for optimization
+    dependencies: [litellm-009]
+    acceptance_criteria:
+      - Rate limiting policies configured via Web UI (RPM/TPM limits per key)
+      - User-level rate limits tested and enforced
+      - Rate limit defaults configured for virtual keys (prevent runaway usage before canary deployment)
+      - Additional models added (at least 1 non-Bedrock model like OpenAI or Anthropic direct)
+      - Provider credentials stored encrypted in database (verified in litellm_modeltable)
+      - Settings configuration saved and persists across container restarts
+      - Telemetry settings configured (disable external telemetry if needed)
+      - All configuration documented in runbook
+    technical_notes: |
+      - All configuration via Web UI, stored in database (no config files)
+      - Rate limiting: Configure in Settings tab, stored in litellm_config table
+      - IMPORTANT: This ticket now executes BEFORE canary deployment (litellm-010) to prevent cost spikes
+      - Multi-provider: Add OpenAI or Anthropic models with API keys
+      - API keys encrypted using LITELLM_SALT_KEY from SSM
+      - Optional features: prompt caching, fallback routing, A/B testing
+
+  - id: litellm-023
+    title: Implement Backup and Disaster Recovery Procedures
+    description: Create automated backup procedures for LiteLLM database and test full recovery process
+    dependencies: [litellm-017]
+    acceptance_criteria:
+      - RDS automated backups enabled with 7-day retention
+      - Manual snapshot taken before major changes (documented procedure)
+      - Database restore tested successfully from snapshot
+      - LiteLLM configuration verified intact after restore (models, keys, settings)
+      - Disaster recovery runbook created with step-by-step procedures
+      - Recovery Time Objective (RTO) and Recovery Point Objective (RPO) documented
+      - Backup verification scheduled monthly
+    technical_notes: |
+      - RDS automated backups: daily snapshots, 7-day retention
+      - Manual snapshots before version upgrades or major config changes
+      - Test restore: Create new RDS instance from snapshot, update DATABASE_URL, verify
+      - All LiteLLM config in database (no config files to backup)
+      - EFS backed up via AWS Backup (Prometheus/Grafana data)
+
+  - id: litellm-024
+    title: Security Hardening and Compliance Review
+    description: Conduct security review of LiteLLM deployment, implement Grafana SSO, and ensure compliance with security policies
+    dependencies: [litellm-017]
+    acceptance_criteria:
+      - IAM roles reviewed for least privilege (no excessive permissions)
+      - Security groups reviewed for minimal required access
+      - Grafana SSO with Cognito implemented (optional, can defer to Phase 2)
+      - API key expiration policies configured
+      - Audit logging enabled for LiteLLM (all requests logged to database)
+      - Secrets rotation policy documented (master key, Grafana password, NOT salt key)
+      - Security review completed and signed off
+    technical_notes: |
+      - Review IAM policies: remove unnecessary permissions
+      - Grafana SSO: GF_AUTH_GENERIC_OAUTH_* environment variables
+      - API key rotation: Generate new master key, update SSM, rolling restart
+      - NEVER rotate LITELLM_SALT_KEY (breaks encrypted credentials)
+      - Audit trail: litellm_spend table has all requests with timestamps and metadata
+
+  - id: litellm-025
+    title: Performance Optimization and Load Testing
+    description: |
+      Conduct load testing at production scale and optimize LiteLLM configuration for performance.
+
+      Key functions:
+      - run_sustained_load_test(target_url: str, rps: int, duration_minutes: int) -> LoadTestResults: Execute sustained load test using locust or k6 with specified requests per second
+      - run_burst_test(target_url: str, concurrent_users: int, duration_minutes: int) -> BurstTestResults: Test burst capacity with high concurrent request load
+      - analyze_performance_metrics(cloudwatch_namespace: str, metric_names: List[str], test_period: TimeRange) -> PerformanceReport: Query CloudWatch for CPU, memory, latency, and error rate during load test
+      - test_database_failure(sg_id: str, restore_delay_seconds: int = 60) -> FailureRecoveryMetrics: Simulate database failure by revoking RDS security group ingress temporarily
+    dependencies: [litellm-009]
+    acceptance_criteria:
+      - Load test completed with 10 requests/second for 10 minutes (sustained load test)
+      - Burst test completed with 50 requests/second for 1 minute
+      - Concurrent users test completed with 20 concurrent chat sessions
+      - p95 response time < 2 seconds under sustained load
+      - Error rate < 1% under sustained load
+      - CPU utilization < 70% under sustained load
+      - No database connection pool exhaustion during load tests
+      - Auto-scaling behavior validated (initial state 1 task, scales to 2 at 80% CPU, scales to 3 at 85% CPU, scales in to 1 after cooldown)
+      - Auto-scaling scale-out timing verified (task count increases within 2 minutes of threshold breach)
+      - Auto-scaling scale-in protection verified (never scales below min=1)
+      - Database failure tested (revoke RDS security group ingress, verify 503 errors with database unavailable message)
+      - Database recovery tested (restore security group ingress, verify LiteLLM resumes normal operation within 30 seconds)
+      - Connection pool exhaustion tested (high concurrent load exceeding pool size, verify requests queue or fail gracefully without crash)
+    technical_notes: |
+      - Use locust or k6 for load testing
+      - Test scenarios in section 9.3 of spec
+      - Monitor CloudWatch metrics during tests
+      - Optimize database connection pool if needed
+      - Tune auto-scaling thresholds based on results
+      - Database failure simulation: Temporarily revoke RDS security group rule allowing LiteLLM access
+      - Expected behavior during DB failure: LiteLLM returns 503 with error message, does not crash
+      - Auto-scaling test: Use sustained CPU load to trigger scale-out, then reduce load to trigger scale-in
+
+  - id: litellm-026
+    title: Post-Deployment Review and Handoff
+    description: Conduct post-deployment review, document lessons learned, and complete team handoff
+    dependencies:
+      [
+        litellm-019,
+        litellm-020,
+        litellm-021,
+        litellm-022,
+        litellm-023,
+        litellm-024,
+        litellm-025,
+      ]
+    acceptance_criteria:
+      - Post-deployment review meeting completed with DevOps lead, SRE team representative, Product owner, and Engineering manager (all required attendees)
+      - Meeting notes documented in epic artifacts directory
+      - Lessons learned documented (what went well, what could improve)
+      - Known issues and technical debt documented in backlog
+      - Team handoff completed (operations team trained on LiteLLM)
+      - On-call runbook reviewed and validated
+      - Success metrics and KPIs established for ongoing monitoring
+      - Epic marked as complete with all tasks closed
+    technical_notes: |
+      - Review against original goals and success criteria
+      - Document actual vs. estimated effort
+      - Identify opportunities for future improvements
+      - Ensure operations team comfortable with troubleshooting
+      - Establish baseline metrics for future comparisons
+      - Schedule 30-day and 90-day follow-up reviews
+      - Required stakeholders: DevOps lead, SRE team representative, Product owner, Engineering manager
