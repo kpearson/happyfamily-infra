@@ -78,7 +78,7 @@ coordination_requirements:
     - Always use region: --region us-west-2 (or set as default in profile)
     - Bastion host access: ssh ec2-user@16.144.41.74
 
-tasks:
+tickets:
   - id: litellm-001
     title: Database Setup and Configuration
     description: |

@@ -1,0 +1,503 @@
+{
+  "schema_version": 1,
+  "epic_id": "litellm",
+  "epic_branch": "epic/litellm",
+  "baseline_commit": "d2813fe7f2160938fa277d88dc04b8cb2e6cbc2f",
+  "epic_state": "EXECUTING",
+  "tickets": {
+    "litellm-001": {
+      "id": "litellm-001",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-001.md",
+      "title": "Create litellm_db database in existing RDS instance with proper user permissions and security group ",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-002": {
+      "id": "litellm-002",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-002.md",
+      "title": "Generate all required secrets (master key, salt key, database URL, Grafana password) and store in AW",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-003": {
+      "id": "litellm-003",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-003.md",
+      "title": "Create EFS filesystem for Prometheus/Grafana persistent storage with access points and populate with",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-004": {
+      "id": "litellm-004",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-004.md",
+      "title": "Develop and deploy litellm-service-prod.yaml CloudFormation template with ECS service, task definiti",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-005": {
+      "id": "litellm-005",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-005.md",
+      "title": "Develop and deploy monitoring-services-prod.yaml with Prometheus and Grafana ECS services, ALB integ",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-006": {
+      "id": "litellm-006",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-006.md",
+      "title": "Run comprehensive post-deployment tests to verify all infrastructure components are operational befo",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-007": {
+      "id": "litellm-007",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-007.md",
+      "title": "Access LiteLLM Web UI and configure Bedrock models (claude-sonnet-4, claude-haiku) for production us",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-008": {
+      "id": "litellm-008",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-008.md",
+      "title": "Generate LiteLLM virtual key for WebUI service with budget limits and store in SSM.",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-009": {
+      "id": "litellm-009",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-009.md",
+      "title": "Validate Prometheus metrics collection and Grafana dashboards are operational with LiteLLM data.",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-010": {
+      "id": "litellm-010",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-010.md",
+      "title": "Add USE_LITELLM feature flag to WebUI code to enable gradual traffic migration from Bedrock Gateway ",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-011": {
+      "id": "litellm-011",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-011.md",
+      "title": "Enable feature flag for test user and validate LiteLLM functionality with production traffic monitor",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-012": {
+      "id": "litellm-012",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-012.md",
+      "title": "Gradually increase feature flag rollout to 10% of production users and monitor for 24 hours",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-013": {
+      "id": "litellm-013",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-013.md",
+      "title": "Scale canary deployment to 50% of production traffic and monitor for 24 hours before full migration",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-014": {
+      "id": "litellm-014",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-014.md",
+      "title": "Enable feature flag for all users, routing 100% of production traffic through LiteLLM",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-015": {
+      "id": "litellm-015",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-015.md",
+      "title": "Monitor 100% LiteLLM traffic for 72 consecutive hours to validate stability before permanent migrati",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-016": {
+      "id": "litellm-016",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-016.md",
+      "title": "Update WebUI task definition to use LiteLLM permanently and remove feature flag code",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-017": {
+      "id": "litellm-017",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-017.md",
+      "title": "Monitor production with permanent LiteLLM configuration for 1 full week before infrastructure cleanu",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-018": {
+      "id": "litellm-018",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-018.md",
+      "title": "Stop Bedrock Gateway ECS service, delete CloudFormation stack, and clean up resources",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-019": {
+      "id": "litellm-019",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-019.md",
+      "title": "Update all architecture diagrams, runbooks, and monitoring dashboards to reflect LiteLLM as producti",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-020": {
+      "id": "litellm-020",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-020.md",
+      "title": "Set up comprehensive CloudWatch alarms for LiteLLM, Prometheus, and Grafana with PagerDuty and Slack",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-021": {
+      "id": "litellm-021",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-021.md",
+      "title": "Set up daily cost reports, budget alerts, and per-user cost attribution using LiteLLM's token tracki",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-022": {
+      "id": "litellm-022",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-022.md",
+      "title": "Enable additional LiteLLM features like rate limiting, caching, and multi-provider fallbacks for opt",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-023": {
+      "id": "litellm-023",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-023.md",
+      "title": "Create automated backup procedures for LiteLLM database and test full recovery process",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-024": {
+      "id": "litellm-024",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-024.md",
+      "title": "Conduct security review of LiteLLM deployment, implement Grafana SSO, and ensure compliance with sec",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-025": {
+      "id": "litellm-025",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-025.md",
+      "title": "Conduct load testing at production scale and optimize LiteLLM configuration for performance.",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    "litellm-026": {
+      "id": "litellm-026",
+      "path": "/Users/kit/Code/happyfamily/happyfamily-infra/.epics/litellm/tickets/litellm-026.md",
+      "title": "Conduct post-deployment review, document lessons learned, and complete team handoff",
+      "depends_on": [],
+      "critical": false,
+      "state": "PENDING",
+      "git_info": {
+        "branch_name": null,
+        "base_commit": null,
+        "final_commit": null
+      },
+      "test_suite_status": null,
+      "acceptance_criteria": [],
+      "failure_reason": null,
+      "blocking_dependency": null,
+      "started_at": null,
+      "completed_at": null
+    }
+  }
+}
